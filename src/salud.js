@@ -40,6 +40,8 @@ export function makeSalud({ sendTelegram }) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud (modulo TEXT PRIMARY KEY, ultimo_ok TEXT, ultimo_error TEXT, error TEXT, avisado TEXT, caido INTEGER DEFAULT 0)').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud_dia (dia TEXT, modulo TEXT, ok INTEGER DEFAULT 0, err INTEGER DEFAULT 0, PRIMARY KEY (dia, modulo))').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud_flag (k TEXT PRIMARY KEY, v TEXT)').run();
+    // abierto = 1 mientras hay un aviso de falla mandado sin su "volvió a andar" (para mandar uno solo por falla).
+    await env.DB.prepare('ALTER TABLE salud ADD COLUMN abierto INTEGER DEFAULT 0').run().catch(() => {});
     // Desde cuándo se vigila: una parte que nunca corrió recién se marca si pasó su tiempo desde acá.
     await env.DB.prepare('INSERT OR IGNORE INTO salud_flag (k, v) VALUES (?, ?)').bind('inicio', new Date().toISOString()).run();
     listo = true;
@@ -49,10 +51,11 @@ export function makeSalud({ sendTelegram }) {
     try {
       await tablas(env);
       const ahora = new Date().toISOString();
-      const r = await env.DB.prepare('SELECT caido FROM salud WHERE modulo = ?').bind(modulo).first();
       await env.DB.prepare('INSERT INTO salud (modulo, ultimo_ok, caido) VALUES (?, ?, 0) ON CONFLICT(modulo) DO UPDATE SET ultimo_ok = excluded.ultimo_ok, caido = 0').bind(modulo, ahora).run();
       await env.DB.prepare('INSERT INTO salud_dia (dia, modulo, ok) VALUES (?, ?, 1) ON CONFLICT(dia, modulo) DO UPDATE SET ok = ok + 1').bind(diaAR(), modulo).run();
-      if (r && r.caido) await sendTelegram(env, `✅ <b>Volvió a andar:</b> ${esc((PARTES[modulo] || {}).nombre || modulo)}`, {}, chat(env)).catch(() => {});
+      // Un solo "volvió a andar" por cada aviso de falla (el UPDATE es atómico: si corren dos a la vez, solo uno lo manda).
+      const r = await env.DB.prepare('UPDATE salud SET abierto = 0 WHERE modulo = ? AND abierto = 1').bind(modulo).run();
+      if (r && r.meta && r.meta.changes) await sendTelegram(env, `✅ <b>Volvió a andar:</b> ${esc((PARTES[modulo] || {}).nombre || modulo)}`, {}, chat(env)).catch(() => {});
     } catch (e) { console.error('salud ok', e); }
   }
 
@@ -65,6 +68,7 @@ export function makeSalud({ sendTelegram }) {
       await env.DB.prepare(`INSERT INTO salud (modulo, ultimo_error, error, caido, avisado) VALUES (?, ?, ?, 1, ?)
         ON CONFLICT(modulo) DO UPDATE SET ultimo_error = excluded.ultimo_error, error = excluded.error, caido = 1, avisado = COALESCE(?, salud.avisado)`)
         .bind(modulo, ahora, msg, avisar ? ahora : null, avisar ? ahora : null).run();
+      if (avisar) await env.DB.prepare('UPDATE salud SET abierto = 1 WHERE modulo = ?').bind(modulo).run();
       await env.DB.prepare('INSERT INTO salud_dia (dia, modulo, err) VALUES (?, ?, 1) ON CONFLICT(dia, modulo) DO UPDATE SET err = err + 1').bind(diaAR(), modulo).run();
       if (avisar) await sendTelegram(env, `⚠️ <b>Falló: ${esc((PARTES[modulo] || {}).nombre || modulo)}</b>\n<code>${esc(msg.split('\n').slice(0, 3).join('\n'))}</code>\n\nSi se repite, pasale este mensaje a Claude.`, {}, chat(env)).catch(() => {});
     } catch (e) { console.error('salud fallo', e); }

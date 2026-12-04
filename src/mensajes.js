@@ -217,7 +217,10 @@ export function makeMensajes({ mlGet, sendTelegram }) {
     const m = txt.match(/"id":"?(\d+)"?,"name":"packs"/) || txt.match(/"name":"packs","id":"?(\d+)/)
       || txt.match(/"id":"?(\d+)"?,"name":"orders"/) || txt.match(/"name":"orders","id":"?(\d+)/) || txt.match(/\/packs\/(\d+)/);
     if (!m) { console.error('mensaje sin pack', txt.slice(0, 300)); return; }
-    return revisar(env, m[1], false, false);
+    // Conversaciones que no son ventas nuestras (por ejemplo, compras que hizo la cuenta como compradora): ML responde
+    // 403 o 404. No es una falla del bot, se ignoran.
+    try { return await revisar(env, m[1], false, false); }
+    catch (e) { if (/ML (403|404)\b/.test(String(e.message || e))) return { omitida: 'no es una venta de esta cuenta' }; throw e; }
   }
 
   async function handle(req, env, url) {
