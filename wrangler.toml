@@ -1,0 +1,127 @@
+name = "stock-alertas"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+
+# Cada 30 minutos: revisión de alertas. Cada 10 minutos: sincronización con Tiendanube.
+# Cada 15 minutos: repaso de preguntas de Mercado Libre sin responder.
+# Cada minuto de 7:00 a 23:59 de Buenos Aires (10 a 2:59 UTC): promos de ML (arranca 7:00), después el reporte de
+# publicidad y después las relámpago propias (que pueden seguir hasta la noche).
+[triggers]
+crons = ["*/30 * * * *", "*/10 * * * *", "*/15 * * * *", "* 0-2,10-23 * * *", "3,13,23,33,43,53 * * * *"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "0df47bcfbae4448f810834179fa19eb7"
+
+# Imágenes de los mails de Perfit (src/imagenes.js). Bucket R2 "pf-mails".
+# APAGADO hasta activar R2 en el panel de Cloudflare (si no, el deploy falla). Para prenderlo: bash activar_imagenes.sh
+[[r2_buckets]]
+binding = "IMG"
+bucket_name = "pf-mails"
+
+[vars]
+# Hoja de envíos (src/envios_hoja.js, 4/12/2026): dirección del Apps Script que escribe "envios claude 2026". Vacía = apagado.
+ENVIOS_HOJA_URL = "https://script.google.com/macros/s/AKfycbzG4Ja3Uo8_0XRaSOoF1jLylNIR3UPi0LoECiUWv3riKiZu6gQHOqa_0L0yZgSUjewTzA/exec"
+# Grupo de Telegram "depo" para los avisos de cambios en pedidos (src/mensajes.js). Puede ir el número o el nombre del grupo.
+MENSAJES_CHAT = "-5258365143"
+# Clave de la página de control de pedidos del depósito (src/deposito.js). Solo sirve para saber si un envío es Flex o Colecta.
+DEPOSITO_KEY = "dep_f93ee7f05ae64f611fb8aff7"
+# Carrito abandonado por WhatsApp (src/carritos.js, 2/12/2026). "off" = el cron no hace nada (la página /carritos
+# igual permite simular); "simular" = arma la lista y avisa por Telegram sin mandar; "on" = manda los WhatsApp.
+CARRITOS_MODE = "on"
+# Grupo de Telegram para los avisos de carritos (envíos, bajas, pausas). Vacío = chat de siempre.
+CARRITOS_CHAT_ID = "-5442562753"
+CARRITOS_DESDE_H = "2"
+CARRITOS_HASTA_H = "3"
+# Carritos de la noche (los que caen fuera de horario): se mandan a la mañana, hasta estas horas después de abrir.
+CARRITOS_MANANA_H = "3"
+CARRITOS_MAX = "1"
+# Minutos mínimos entre un WhatsApp y el siguiente (el cron corre cada 10 min).
+CARRITOS_MIN_ENTRE = "10"
+CARRITOS_MAX_DIA = "100"
+# Días mínimos entre dos mensajes a la misma persona (aunque abandone otro carrito).
+CARRITOS_DIAS_ENTRE = "2"
+CARRITOS_PAUSA_MIN = "5"
+CARRITOS_PAUSA_MAX = "12"
+CARRITOS_HORA_DESDE = "8"
+CARRITOS_HORA_HASTA = "23"
+CARRITOS_PLANTILLA = "carrito_abandonado"
+CARRITOS_IDIOMA = "es_AR"
+# URL pública del bucket de imágenes de los mails (r2.dev). Vacío = todavía no está habilitada.
+IMG_PUBLICA = "https://pub-934e720236f64b739aec0bb4938f90eb.r2.dev"
+ML_SELLER_ID = "277039120"
+# Umbral para publicaciones que NO están en la planilla. Vacío = solo vigila las de la planilla.
+DEFAULT_THRESHOLD = ""
+# Chats que pueden dar órdenes al bot (además de los que reciben avisos). Tu chat privado:
+COMMAND_CHAT_IDS = "6620570367"
+# URL de la planilla publicada como CSV (Archivo > Compartir > Publicar en la Web > CSV)
+SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSCM1xCezaJ9u_xml-LKCV4jHGBRg6GTYTLju99Rlw1ty-wLndeGoTWzp5_qajHpg-I69pQlY7gMXW5/pub?gid=2059468757&single=true&output=csv"
+
+# Sincronización de stock con Tiendanube: "off" no escribe nada, "on" la enciende.
+SYNC_MODE = "off"
+# Stock máximo que puede tener un grupo. Vacío = sin tope.
+SYNC_MAX = "100"
+# "1" = manda un Telegram por cada cambio de stock que sincroniza.
+SYNC_AVISOS = "0"
+
+# Preguntas de compradores de Mercado Libre: "off" no hace nada, "on" manda borradores al grupo.
+PREGUNTAS_MODE = "on"
+# ID del grupo de Telegram donde llegan los borradores.
+PREGUNTAS_CHAT_ID = "-5534081109"
+# Tipos que responde solo, separados por coma (variantes, caracteristicas, cantidades, tematica). Vacío = todo con aprobación.
+PREGUNTAS_AUTO = ""
+CLAUDE_MODEL = "claude-sonnet-5-5"
+
+# Promociones de Mercado Libre: "off" no hace nada, "simular" arma la lista y manda el resumen sin cargar nada,
+# "on" suma las publicaciones a las promos todos los días a las 7:00.
+PROMOS_MODE = "on"
+# Modo prueba: con "on", suma como mucho esta cantidad por promo en cada corrida.
+# Vacío = sin límite.
+PROMOS_PRUEBA = ""
+# ID del grupo de Telegram de promos, donde llega el resumen diario. Vacío = el mismo de las alertas de stock.
+PROMOS_CHAT_ID = "-5466301622"
+# Promo propia: si deja de figurar en ML, el resumen lo avisa (no se crea una nueva).
+PROMOS_PROPIA = "C-MLA1839231"
+# Relámpago propias todos los días (src/relampago_propias.js): "on" las crea, "off" no hace nada.
+RELAMPAGO_MODE = "on"
+
+# Pop-up de newsletter de la tienda (src/popup.js): "on" lo muestra, "off" no.
+# Si POPUP_CUPON está vacío, el pop-up no aparece.
+POPUP_MODE = "on"
+POPUP_CUPON = "PF2026"
+POPUP_TITULO = "$4.000 OFF en tu compra"
+POPUP_CONDICION = "Válido en compras desde $39.999."
+PERFIT_CUENTA = "planetafiesta2"
+PERFIT_LISTA = "4k off nov 26"
+# Cupón de cada día de la semana, con cuenta regresiva hasta las 23:59 (el domingo va el de FINDE_*).
+# Días sin cupón acá = el de siempre (POPUP_CUPON, sin countdown). Colores opcionales: color, colorTag, colorTitulo.
+POPUP_SEMANA = '''{
+  "lunes":     {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $29.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "martes":    {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999."},
+  "miercoles": {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $79.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "jueves":    {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999."},
+  "viernes":   {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $29.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "sabado":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $79.999.", "color": "#1F7A3E", "colorTag": "#B8860B"}
+}'''
+# Cupones para fechas puntuales (le ganan a POPUP_SEMANA). Ej: [{"desde": "2026-12-24", "hasta": "2026-12-24", "cupon": "...", "titulo": "..."}]
+POPUP_TANDAS = '''[]'''
+# Pop-up del domingo (solo domingos, hora de Buenos Aires), con cuenta regresiva hasta las 23:59.
+# Si FINDE_CUPON está vacío, el finde sale el pop-up de siempre. FINDE_LISTA vacío = la misma lista de arriba.
+FINDE_MODE = "on"
+FINDE_CUPON = "FINDE26"
+FINDE_TITULO = "$5.000 OFF en tu compra"
+FINDE_CONDICION = "Válido en compras desde $39.999."
+FINDE_LISTA = ""
+
+# Secretos (se cargan con `npx wrangler secret put NOMBRE`, no van acá):
+# ML_CLIENT_ID, ML_CLIENT_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ADMIN_KEY, ANTHROPIC_API_KEY, PERFIT_API_KEY, HERMANO_KEY (clave del hermano: títulos, precios, SEO y pop-up de Tiendanube; promos, publicaciones, publicidad y ventas de ML)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stock-sync"
+database_id = "9fb233d1-1775-4de7-a756-af290b2ccd9a"
+
+# Lectura de la Tiendanube mayorista a través del worker bot-mayorista (src/leer.js, /leer/mayo)
+[[services]]
+binding = "MAYO"
+service = "bot-mayorista"

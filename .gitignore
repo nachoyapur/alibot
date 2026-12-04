@@ -1,0 +1,13 @@
+# Historial de versiones del bot (git, 4/12/2026). Solo el código: nada de claves, copias viejas ni planillas.
+.clave*
+.qs_tmp.json
+.dev.vars
+.wrangler/
+node_modules/
+*.bak*
+*.con-mayo*
+_to_delete*
+Claude outputs/
+*.xlsx
+*.csv
+.DS_Store

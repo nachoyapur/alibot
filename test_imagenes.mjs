@@ -1,0 +1,16 @@
+import { makeImagenes } from './src/imagenes.js';
+const store=new Map();
+const IMG={async put(k,d,o){store.set(k,{d,o})},async get(k){const v=store.get(k);return v?{body:v.d,httpMetadata:v.o.httpMetadata}:null},async list({prefix}){return{objects:[...store.keys()].filter(k=>!prefix||k.startsWith(prefix)).map(k=>({key:k,size:store.get(k).d.byteLength,uploaded:new Date()})),truncated:false}}};
+const kv=new Map();const KV={async get(k){return kv.get(k)??null},async put(k,v){kv.set(k,v)}};const env={KV,IMG,IMG_KEY:'k',IMG_PUBLICA:'https://pub-x.r2.dev'};const im=makeImagenes();
+const call=(m,u,h={},b)=>im.handle(new Request('https://w.dev'+u,{method:m,headers:h,body:b}),env,new URL('https://w.dev'+u));
+let r=await call('PUT','/img/subir?nombre=a.jpg',{},new Uint8Array([1]));console.assert(r.status===401,'sin clave');
+r=await call('PUT','/img/subir?nombre=../a.jpg',{'x-clave':'k'},new Uint8Array([1]));console.assert(r.status===400,'nombre');
+r=await call('PUT','/img/subir?nombre=pf-kt1-01.jpg',{'x-clave':'k'},new Uint8Array([1,2,3]));const j=await r.json();console.assert(j.url==='https://pub-x.r2.dev/pf-kt1-01.jpg',JSON.stringify(j));
+r=await call('GET','/img/lista?prefijo=pf-kt1',{'x-clave':'k'});console.assert((await r.json()).imagenes.length===1,'lista');
+r=await call('GET','/img/ver/pf-kt1-01.jpg');console.assert(r.status===200&&r.headers.get('content-type')==='image/jpeg','ver');
+r=await call('OPTIONS','/img/subir');console.assert(r.headers.get('access-control-allow-origin')==='*','cors');
+r=await call('POST','/img/ticket',{'x-clave':'k'});const tk=(await r.json()).ticket;console.assert(/^[a-f0-9]{32}$/.test(tk),'ticket');
+r=await call('PUT','/img/subir?nombre=b.png',{'x-ticket':tk},new Uint8Array([1]));console.assert(r.status===200,'subir con ticket');
+r=await call('GET','/img/lista',{'x-ticket':tk});console.assert(r.status===401,'ticket no lista');
+r=await call('PUT','/img/subir?nombre=c.png',{'x-ticket':'0'.repeat(32)},new Uint8Array([1]));console.assert(r.status===401,'ticket falso');
+console.log('test_imagenes OK');

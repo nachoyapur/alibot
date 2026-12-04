@@ -1,0 +1,139 @@
+// publicaciones_nueva.js: crea una publicación NUEVA en ML copiando otra (categoría, precio, tipo, envío, atributos,
+// descripción) y le pone UNA sola variante, con las fotos de una variante de la publicación de origen
+// (pedido de Tobias, 30/11/2026: "Platos de Sitio porta servilletas posa vasos eventos x20u" con Celebremos Plateado).
+// No toca la publicación de origen. No es de catálogo (no se manda catalog_product_id).
+//
+// API ML: GET /items/{id}, GET /items/{id}/description, POST /items, POST /items/{id}/description.
+// Páginas (con ?key=): /publicaciones/nueva   y   /publicaciones/nueva/parte (POST, la usa la página)
+
+export function makePublicacionesNueva(d) {
+  const { mlGet, mlSend } = d;
+  const txt = e => String(e.message || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 600);
+  const limpiarId = s => String(s || '').trim().toUpperCase().replace(/^MLA-?/, 'MLA');
+
+  async function armar(env, p) {
+    const origen = limpiarId(p.origen);
+    const titulo = String(p.titulo || '').trim();
+    const nombre = String(p.nombre || '').trim();
+    const stock = Math.max(0, parseInt(p.stock, 10) || 0);
+    if (!/^MLA\d+$/.test(origen)) throw new Error('publicación de origen inválida');
+    if (!titulo || titulo.length > 60) throw new Error('el título tiene que tener entre 1 y 60 caracteres');
+    if (!nombre) throw new Error('falta el nombre de la variante');
+    const it = await mlGet(env, `/items/${origen}?include_attributes=all`);
+    const sv = (it.variations || []).find(v => String(v.id) === String(p.variante).trim());
+    if (!sv) throw new Error(`no encontré la variante ${p.variante} en ${origen}`);
+    const attrId = ((sv.attribute_combinations || [])[0] || {}).id;
+    const fotos = sv.picture_ids || [];
+    if (!fotos.length) throw new Error('la variante de origen no tiene fotos');
+    let desc = '';
+    try { desc = (await mlGet(env, `/items/${origen}/description`)).plain_text || ''; } catch (e) { desc = ''; }
+    // Se manda el texto (value_name): los value_id propios (MATERIAL, MODEL) ML no los resuelve en publicaciones nuevas.
+    // PRODUCT_FEATURES y SHIPMENT_PACKING ML los ignora (no modificables), así que no se mandan.
+    const NO = ['PRODUCT_FEATURES', 'SHIPMENT_PACKING', 'SALE_FORMAT', 'SELLER_PACKAGE_LENGTH', 'SELLER_PACKAGE_WIDTH', 'SELLER_PACKAGE_HEIGHT', 'SELLER_PACKAGE_WEIGHT'];
+    const attributes = (it.attributes || [])
+      .filter(a => !NO.includes(a.id) && (a.value_name || a.value_id))
+      .map(a => (a.value_name ? { id: a.id, value_name: a.value_name } : { id: a.id, value_id: a.value_id }));
+    // Código de barras y SKU de la variante de origen (ML pide GTIN en esta categoría).
+    for (const a of (sv.attributes || [])) {
+      if (['GTIN', 'SELLER_SKU', 'EMPTY_GTIN_REASON'].includes(a.id) && a.value_name && !attributes.some(x => x.id === a.id)) attributes.push({ id: a.id, value_name: a.value_name });
+    }
+    // Código de barras cargado a mano en la página: reemplaza al de la variante de origen.
+    const gtin = String(p.gtin || '').replace(/\D/g, '');
+    if (gtin) { const g = attributes.find(x => x.id === 'GTIN'); if (g) g.value_name = gtin; else attributes.push({ id: 'GTIN', value_name: gtin }); }
+    // Medidas del paquete (obligatorias en el modelo nuevo). Se cargan en la página.
+    const num = (x, def) => { const n = parseFloat(String(x || '').replace(',', '.')); return n > 0 ? n : def; };
+    attributes.push({ id: 'SELLER_PACKAGE_LENGTH', value_name: num(p.largo, 35) + ' cm' }, { id: 'SELLER_PACKAGE_WIDTH', value_name: num(p.ancho, 35) + ' cm' },
+      { id: 'SELLER_PACKAGE_HEIGHT', value_name: num(p.alto, 3) + ' cm' }, { id: 'SELLER_PACKAGE_WEIGHT', value_name: num(p.peso, 300) + ' g' });
+    const body = {
+      title: titulo,
+      category_id: it.category_id,
+      price: it.price,
+      currency_id: it.currency_id,
+      buying_mode: it.buying_mode,
+      listing_type_id: it.listing_type_id,
+      condition: it.condition,
+      sale_terms: (it.sale_terms || []).map(s => (s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name })),
+      shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: false, free_shipping: !!(it.shipping || {}).free_shipping },
+      attributes,
+      pictures: fotos.map(id => ({ id })),
+      variations: [{ attribute_combinations: [{ id: attrId, value_name: nombre }], price: it.price, available_quantity: stock, picture_ids: fotos }],
+    };
+    if (it.official_store_id) body.official_store_id = it.official_store_id;
+    return { body, desc, origenTitulo: it.title };
+  }
+
+  async function parte(env, modo, p) {
+    const r = { modo };
+    try {
+      const a = await armar(env, p || {});
+      r.origen = a.origenTitulo;
+      r.resumen = `Título: ${a.body.title} · $${a.body.price} · ${a.body.listing_type_id} · categoría ${a.body.category_id} · ` +
+        `variante "${a.body.variations[0].attribute_combinations[0].value_name}" con stock ${a.body.variations[0].available_quantity} y ${a.body.pictures.length} fotos · ` +
+        `${a.body.attributes.length} atributos (${a.body.attributes.filter(x => /GTIN|SELLER_/.test(x.id)).map(x => x.id + ' ' + x.value_name).join(', ')}) · descripción ${a.desc ? 'copiada' : 'sin descripción'}`;
+      if (modo === 'publicar') {
+        // ML pasó algunas categorías al modelo "productos de usuario": no acepta variantes, pide family_name y stock
+        // en la publicación. Se prueba primero ese modelo (el diseño va como atributo) y después el viejo con variantes.
+        const v0 = a.body.variations[0];
+        const up = { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
+          attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] };
+        delete up.variations;
+        const upSinTitulo = { ...up }; delete upSinTitulo.title;
+        const sinEnvio = b => { const c = { ...b }; delete c.shipping; return c; };
+        const soloMe2 = b => ({ ...b, shipping: { mode: 'me2' } });
+        // "User has not mode me1": se prueba sin datos de envío (ML pone el de la cuenta) y con solo me2.
+        const intentos = [['sin título, envío de la cuenta', sinEnvio(upSinTitulo)], ['sin título, me2', soloMe2(upSinTitulo)],
+          ['con título, envío de la cuenta', sinEnvio(up)]];
+        let nueva = null; const errores = [];
+        for (const [nom, b] of intentos) {
+          try { nueva = await mlSend(env, 'POST', '/items', b); r.modelo = nom; break; }
+          catch (e) { errores.push(nom + ': ' + txt(e)); }
+        }
+        // Si ML rechaza el código de barras por estar usado en otra categoría, se reintenta sin GTIN,
+        // con EMPTY_GTIN_REASON "Otra razón" (el mismo valor que ya usa la cuenta en otras publicaciones).
+        if (!nueva && errores.some(e => /c[oó]digo universal|GTIN/i.test(e))) {
+          const sinGtin = b => ({ ...b, attributes: [...b.attributes.filter(x => x.id !== 'GTIN'), { id: 'EMPTY_GTIN_REASON', value_name: 'Otra razón' }] });
+          for (const [nom, b] of intentos.slice(0, 2)) {
+            try { nueva = await mlSend(env, 'POST', '/items', sinGtin(b)); r.modelo = nom + ', sin código de barras'; break; }
+            catch (e) { errores.push(nom + ' sin GTIN: ' + txt(e)); }
+          }
+        }
+        if (!nueva) throw new Error(errores.join(' | '));
+        r.id = nueva.id; r.link = nueva.permalink; r.estado = nueva.status; r.tituloFinal = nueva.title;
+        if (a.desc) {
+          try { await mlSend(env, 'POST', `/items/${nueva.id}/description`, { plain_text: a.desc }); r.descripcion = 'cargada'; }
+          catch (e) { r.descripcion = 'no se pudo cargar: ' + txt(e); }
+        }
+      }
+    } catch (e) { r.error = txt(e); }
+    return r;
+  }
+
+  function page(key, q) {
+    const v = n => String(q.get(n) || '').replace(/[<&"]/g, '');
+    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Publicación nueva</title><style>body{font:15px system-ui;margin:16px;max-width:900px}label{display:block;margin:8px 0 2px}input{width:100%;font:inherit;padding:6px}button{font:inherit;padding:8px 14px;margin:12px 8px 12px 0}.err{color:#b00}.ok{color:#070}</style>
+<h2>Publicación nueva copiando otra</h2>
+<p>Copia categoría, precio, tipo, envío, atributos y descripción de la publicación de origen, y le pone una sola variante con las fotos de la variante elegida. No toca la publicación de origen.</p>
+<label>Publicación de origen</label><input id="origen" value="${v('origen')}">
+<label>Variante de origen (id)</label><input id="variante" value="${v('variante')}">
+<label>Título nuevo (máx. 60)</label><input id="titulo" maxlength="60" value="${v('titulo')}">
+<label>Nombre de la variante</label><input id="nombre" value="${v('nombre')}">
+<label>Código de barras (GTIN), vacío = el de la variante de origen</label><input id="gtin" value="${v('gtin')}">
+<label>Stock inicial</label><input id="stock" value="${v('stock') || '0'}">
+<label>Paquete: largo (cm)</label><input id="largo" value="${v('largo') || '35'}">
+<label>Paquete: ancho (cm)</label><input id="ancho" value="${v('ancho') || '35'}">
+<label>Paquete: alto (cm)</label><input id="alto" value="${v('alto') || '3'}">
+<label>Paquete: peso (g)</label><input id="peso" value="${v('peso') || '300'}">
+<button onclick="correr('ver')">1. Revisar</button><button onclick="if(confirm('¿Publicar en Mercado Libre?'))correr('publicar')">2. Publicar</button>
+<div id="m"></div>
+<script>const key=${JSON.stringify(key || '')};
+async function correr(modo){const m=document.getElementById('m');m.textContent='Trabajando...';
+const p={};for(const n of ['origen','variante','titulo','nombre','gtin','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;
+const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+const d=await r.json();let h='';
+if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';
+if(d.id)h+='<p class="ok">Publicada: <b>'+d.id+'</b> ('+d.estado+', '+(d.modelo||'')+') · título: '+(d.tituloFinal||'')+' · <a href="'+d.link+'" target="_blank">abrir</a> · descripción: '+(d.descripcion||'-')+'</p>';
+if(d.error)h+='<p class="err">Error: '+d.error+'</p>';m.innerHTML=h||'Listo.';}</script>`;
+  }
+  return { parte, page };
+}

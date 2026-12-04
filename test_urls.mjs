@@ -1,0 +1,17 @@
+import { elegir, handle } from './src/titulos_urls.js';
+import { URLS } from './src/titulos_urls_data.js';
+let ok = 0, n = 0; const t = (c, m) => { n++; if (c) ok++; console.log(c ? 'OK ' : 'MAL', m); };
+t(URLS.length === 758, '758 productos en la lista');
+const amb = URLS.find(([, e]) => typeof e !== 'string');
+t(elegir(amb[1], amb[1][0][1]) === amb[1][0][0] && elegir(amb[1], ['NADA']) === null, 'repetidos: por SKU o a mano');
+const [id0, h0] = URLS.find(([, e]) => typeof e === 'string');
+const [id1, h1] = URLS.filter(([, e]) => typeof e === 'string')[1];
+const prods = [{ id: id0, name: 'A', handle: 'nueva-x', variants: [] }, { id: id1, name: 'B', handle: h1, variants: [] }, { id: 1, name: 'otro', handle: 'otro', variants: [] }];
+const puts = [];
+const fake = async (env, m, p, b) => { if (m === 'PUT') { puts.push([p, b]); return { handle: b.handle }; } return prods; };
+const req = (q, post) => [new Request('https://x/titulos/urls' + q, post ? { method: 'POST' } : {}), new URL('https://x/titulos/urls' + q), {}, fake];
+const s = await (await handle(...req('?page=1'))).json();
+t(puts.length === 0 && s.filas.length === 2 && s.filas[0].vuelve_a === h0 && s.filas[1].estado === 'ya está bien', 'simular: no escribe');
+const a = await (await handle(...req('?page=1&modo=aplicar', true))).json();
+t(puts.length === 1 && puts[0][0] === '/products/' + id0 && puts[0][1].handle.es === h0 && a.filas[0].estado === 'restaurada', 'aplicar: un PUT solo con el handle');
+console.log(ok + '/' + n); if (ok !== n) process.exit(1);
