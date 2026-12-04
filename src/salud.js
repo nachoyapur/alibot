@@ -40,6 +40,8 @@ export function makeSalud({ sendTelegram }) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud (modulo TEXT PRIMARY KEY, ultimo_ok TEXT, ultimo_error TEXT, error TEXT, avisado TEXT, caido INTEGER DEFAULT 0)').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud_dia (dia TEXT, modulo TEXT, ok INTEGER DEFAULT 0, err INTEGER DEFAULT 0, PRIMARY KEY (dia, modulo))').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS salud_flag (k TEXT PRIMARY KEY, v TEXT)').run();
+    // Desde cuándo se vigila: una parte que nunca corrió recién se marca si pasó su tiempo desde acá.
+    await env.DB.prepare('INSERT OR IGNORE INTO salud_flag (k, v) VALUES (?, ?)').bind('inicio', new Date().toISOString()).run();
     listo = true;
   }
 
@@ -80,10 +82,12 @@ export function makeSalud({ sendTelegram }) {
     const hoy = diaAR(), ayer = diaAR(Date.now() - 864e5);
     const dias = (await env.DB.prepare('SELECT modulo, SUM(ok) ok, SUM(err) err FROM salud_dia WHERE dia IN (?, ?) GROUP BY modulo').bind(hoy, ayer).all()).results || [];
     const por = Object.fromEntries(filas.map(f => [f.modulo, f]));
+    const ini = ((await env.DB.prepare('SELECT v FROM salud_flag WHERE k = ?').bind('inicio').first()) || {}).v || new Date().toISOString();
     const cnt = Object.fromEntries(dias.map(d => [d.modulo, d]));
     return Object.keys({ ...PARTES, ...por }).map(m => {
       const p = PARTES[m] || { nombre: m, cada: 0 }, f = por[m] || {}, c = cnt[m] || {};
-      const demorada = p.cada && (!f.ultimo_ok || Date.now() - new Date(f.ultimo_ok) > p.cada * 60e3 * 1.5);
+      const desde = f.ultimo_ok || ini;  // si nunca anduvo, se cuenta desde que empezó la vigilancia
+      const demorada = p.cada && Date.now() - new Date(desde) > p.cada * 60e3 * 1.5;
       return { modulo: m, nombre: p.nombre, ultimo_ok: f.ultimo_ok || null, ultimo_error: f.ultimo_error || null, error: f.error || null,
         caido: !!f.caido, demorada: !!demorada, ok_2dias: c.ok || 0, errores_2dias: c.err || 0 };
     });
@@ -101,9 +105,9 @@ export function makeSalud({ sendTelegram }) {
     const mal = est.filter(e => e.caido || e.demorada);
     const L = [mal.length ? `🩺 <b>Parte del bot: ${mal.length} cosa${mal.length > 1 ? 's' : ''} para mirar</b>` : '🩺 <b>Parte del bot: todo anda</b>', ''];
     for (const e of est) {
-      if (!e.ultimo_ok && !e.ultimo_error) continue;
+      if (!e.ultimo_ok && !e.ultimo_error && !e.demorada) continue;
       const ic = e.caido ? '🔴' : e.demorada ? '🟡' : '🟢';
-      L.push(`${ic} ${esc(e.nombre)}: ${e.caido ? 'con error ' + hace(e.ultimo_error) : e.demorada ? 'no corre desde ' + hace(e.ultimo_ok) : 'último OK ' + hace(e.ultimo_ok)}${e.errores_2dias ? ` · ${e.errores_2dias} error${e.errores_2dias > 1 ? 'es' : ''} en 2 días` : ''}`);
+      L.push(`${ic} ${esc(e.nombre)}: ${e.caido ? 'con error ' + hace(e.ultimo_error) : e.demorada ? (e.ultimo_ok ? 'no corre desde ' + hace(e.ultimo_ok) : 'todavía no corrió nunca') : 'último OK ' + hace(e.ultimo_ok)}${e.errores_2dias ? ` · ${e.errores_2dias} error${e.errores_2dias > 1 ? 'es' : ''} en 2 días` : ''}`);
     }
     if (extra) { try { const x = await extra(env); if (x && x.length) L.push('', ...x); } catch (e) { console.error('parte extra', e); } }
     await sendTelegram(env, L.join('\n'), {}, chat(env));
