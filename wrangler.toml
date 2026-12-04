@@ -20,6 +20,8 @@ binding = "IMG"
 bucket_name = "pf-mails"
 
 [vars]
+# Grupo de Telegram "HQ BOT": avisos de fallas y parte diario de las 8:30 (src/salud.js).
+SALUD_CHAT_ID = "-5328694124"
 # Hoja de envíos (src/envios_hoja.js, 4/12/2026): dirección del Apps Script que escribe "envios claude 2026". Vacía = apagado.
 ENVIOS_HOJA_URL = "https://script.google.com/macros/s/AKfycbzG4Ja3Uo8_0XRaSOoF1jLylNIR3UPi0LoECiUWv3riKiZu6gQHOqa_0L0yZgSUjewTzA/exec"
 # Grupo de Telegram "depo" para los avisos de cambios en pedidos (src/mensajes.js). Puede ir el número o el nombre del grupo.
