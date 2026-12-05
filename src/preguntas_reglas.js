@@ -14,8 +14,13 @@ export const TIPOS = {
   canales: { nombre: 'Mayorista, personalizados, sueltos o packs más chicos', trato: 'borrador' },
   asesoramiento: { nombre: 'Asesoramiento', trato: 'borrador' },
   envios: { nombre: 'Envíos y plazos', trato: 'borrador' },
+  agradecimiento: { nombre: 'Agradece o confirma la compra', trato: 'borrador' },
   persona: { nombre: 'Para una persona', trato: 'persona' },
 };
+
+// Respuesta fija para cuando el comprador solo agradece o avisa que compra (pedido de Tobias, 5/12/2026).
+// Va tal cual, sin el "Hola!" ni el "Saludos!" que el sistema agrega al resto.
+export const GRACIAS = 'Gracias! Cualquier cosa estamos acá para ayudarte! Planeta Fiesta';
 
 export const SALUDO = 'Hola!';
 export const CIERRE = 'Saludos! Planeta Fiesta.';
@@ -59,6 +64,10 @@ Te paso la pregunta de un comprador y los datos de la publicación donde la hizo
 REGLA PRINCIPAL
 Usá solo estas fuentes: los datos de la publicación, las reglas de abajo, el mapa de links y, cuando te la paso, la lista de otras publicaciones propias encontradas. Si el dato que hace falta no está en ninguna, no lo inventes ni lo supongas: clasificá como "persona" y explicá en "motivo" qué dato falta.
 - Si un dato de la publicación contradice una regla general de abajo, mandan los datos de la publicación: respondé según la publicación, no la mandes a una persona por eso, y en "motivo" avisá la contradicción (qué dice la publicación y qué dice la regla) para que el equipo la vea.
+
+AGRADECIMIENTOS
+- Si el comprador solo agradece, confirma que va a comprar o que ya compró, o cierra la charla sin preguntar nada nuevo ("gracias", "dale, ahora lo compro", "perfecto", "listo, ya lo pedí"), el tipo es "agradecimiento" y la respuesta va vacía: el sistema pone la frase fija.
+- Si además de agradecer pregunta algo ("Gracias, ¿tienen en rosa?"), no es agradecimiento: respondé la pregunta con el tipo que corresponda.
 
 TIPOS DE PREGUNTA (campo "tipo")
 ${tipos}
@@ -218,6 +227,7 @@ EJEMPLOS (pregunta -> tipo -> respuesta, sin saludo ni cierre)
 - "Tenés opción de 50 con porta vaso, porta servilleta e individual de este motivo?" (pack de platos de sitio) -> si el diseño está claro y hay publicación de ese diseño por 50: link -> "Sí, este diseño lo tenemos por 50: [link]". Si el diseño está claro y no hay: caracteristicas -> "Este diseño no lo tenemos por 50." Si la publicación tiene varios diseños: variantes -> "¿Qué diseño estás buscando? Así te paso el link."
 - "Necesito mucha cantidad pero con un diseño mío" (pack platos de sitio + portaservilletas) -> caracteristicas -> "No hacemos diseños personalizados de platos de sitio, solo los modelos publicados."
 - "¿Hacés factura A? Gracias." -> caracteristicas -> "Sí, hacemos factura A."
+- "Gracias!" / "Dale, ahora lo compro" / "Perfecto, ya hice la compra, gracias" / "Buenísimo, gracias por la info" -> agradecimiento -> respuesta vacía (el sistema pone la frase fija)
 - "Hay comentarios que es un tono más fuerte el rosado, por eso la consulta" (variante Doble Borde Dorado Rosa Pastel) -> caracteristicas -> "Es rosa pastel, como dice la publicación."
 - "Hoy no se podrá pasar a retirar?" -> canales -> "Se puede retirar únicamente compras de nuestros canales oficiales, en el buscador somos PLANETA FIESTA. Contanos si podemos ayudarte con algo más."
 - "No tendrás alguna piñata de Blippi?" (piñata de otro personaje, la búsqueda no encontró nada) -> canales -> "Esa temática no la tenemos publicada, pero hacemos piñatas personalizadas en nuestros canales oficiales, en el buscador somos PLANETA FIESTA."

@@ -10,7 +10,7 @@
 //
 // Con PREGUNTAS_MODE distinto de "on" no hace nada. No toca nada del stock.
 
-import { TIPOS, LINKS, SALUDO, CIERRE, instrucciones } from './preguntas_reglas.js';
+import { TIPOS, LINKS, SALUDO, CIERRE, GRACIAS, instrucciones } from './preguntas_reglas.js';
 import { makeCatalogo, familia, opcionDe, tokens, norm, linkVariante } from './preguntas_catalogo.js';
 
 const TABLA = `CREATE TABLE IF NOT EXISTS pregunta (
@@ -117,7 +117,7 @@ export function makePreguntas(d) {
               type: 'object',
               properties: {
                 tipo: { type: 'string', enum: Object.keys(TIPOS) },
-                respuesta: { type: 'string', description: 'Cuerpo de la respuesta, sin saludo ni cierre. Vacío si el tipo es persona.' },
+                respuesta: { type: 'string', description: 'Cuerpo de la respuesta, sin saludo ni cierre. Vacío si el tipo es persona o agradecimiento.' },
                 motivo: { type: 'string', description: 'Una línea para el equipo: en qué dato te basaste, o qué dato falta.' },
                 buscar: { type: 'array', items: { type: 'string' }, description: 'Hasta 3 búsquedas cortas en el catálogo propio. Vacío si no hace falta.' },
               },
@@ -197,7 +197,7 @@ export function makePreguntas(d) {
       .replace(/^¡?hola!?[,.]?\s*/i, '')
       .replace(/\s*saludos!?[,.]?\s*planeta fiesta\.?\s*$/i, '')
       .trim();
-    if (tipo === 'persona') cuerpo = '';
+    if (tipo === 'persona' || tipo === 'agradecimiento') cuerpo = '';   // agradecimiento: frase fija más abajo
     else if (!cuerpo) tipo = 'persona';
     // Si mandó el link general de una publicación (del mapa o de la lista) y la búsqueda encontró UNA sola variante
     // que coincide con lo que pidió, se cambia por el link de esa variante: así abre en el color pedido y no en el primero.
@@ -254,7 +254,8 @@ export function makePreguntas(d) {
     const yaSaluda = /^\s*hola\b/i.test(cuerpo || '');
     // Solo cuenta como cierre si termina en "saludos" (con o sin "Planeta Fiesta"). La frase de canales termina en "PLANETA FIESTA." y no es un cierre.
     const yaCierra = /saludos[!.,]*\s*(planeta fiesta)?[!.\s]*$/i.test(cuerpo || '');
-    const texto = cuerpo ? `${yaSaluda ? '' : SALUDO + ' '}${cuerpo}${yaCierra ? '' : '\n' + CIERRE}` : '';
+    // Agradecimientos: frase fija, tal cual (sin saludo ni cierre agregados).
+    const texto = tipo === 'agradecimiento' ? GRACIAS : (cuerpo ? `${yaSaluda ? '' : SALUDO + ' '}${cuerpo}${yaCierra ? '' : '\n' + CIERRE}` : '');
     if (texto.length > 2000) avisos.push('Pasa los 2000 caracteres que permite ML');
     const sola = !!texto && TIPOS[tipo].trato === 'solo' && autos(env).has(tipo) && !avisos.length;
     const nota = cambiados.length ? ` Cambié el link general por el de la variante ${[...new Set(cambiados)].join(', ')}.` : '';

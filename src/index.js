@@ -158,7 +158,10 @@ export default {
         const hermanoOk = !!env.HERMANO_KEY && k === env.HERMANO_KEY
           && (path === '/titulos' || path.startsWith('/titulos/') || path.startsWith('/precios/') || path.startsWith('/seo/')
             || path.startsWith('/promos/') || path.startsWith('/publicaciones/') || path.startsWith('/publicidad/') || path.startsWith('/ventas/'));
-        if (!hermanoOk && (!env.ADMIN_KEY || k !== env.ADMIN_KEY)) {
+        // Solo lectura para Claude (5/12/2026): ver el estado del bot de preguntas y probar respuestas sin publicar nada.
+        const lecturaOk = !!env.LECTURA_KEY && req.headers.get('x-clave') === env.LECTURA_KEY
+          && ['/preguntas/estado', '/preguntas/faltantes', '/preguntas/probar'].includes(path);
+        if (!hermanoOk && !lecturaOk && (!env.ADMIN_KEY || k !== env.ADMIN_KEY)) {
           return new Response('no autorizado', { status: 401 });
         }
       }
