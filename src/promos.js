@@ -623,6 +623,17 @@ export function makePromos(d) {
     const { st, autoDia } = await leer(c);
     if (enCurso(st)) return paso(env, {}, c);
     const ahora = new Date(Date.now());
+    // Una sola vez (5/12/2026): si la corrida de hoy terminó antes de que existiera la cobertura, la cuenta ahora y la manda aparte.
+    if (st && st.fase === 'listo' && st.dia === fechaAR() && !st.cob && !st.cobAparte) {
+      st.cobAparte = true; st.fase = 'cobertura';
+      while (st.fase === 'cobertura' && libre(c)) await FASES.cobertura(c, st);
+      const solo = armarResumen({ ...st, ver: null, avisos: [], otros: [] }, []).split('📊');
+      const txt = solo.length > 1 ? '📊' + solo[1] : null;
+      st.fase = 'listo';
+      if (txt) { try { c.n++; await d.sendTelegram(c.env, txt, {}, String(c.env.PROMOS_CHAT_ID || '').trim() || null); } catch (e) { console.error('cobertura aparte', e); } }
+      await kvSet(c, 'estado', JSON.stringify(st));
+      return { modo: m, nada: true };
+    }
     if (autoDia === fechaAR() || ahora.getUTCHours() * 60 + ahora.getUTCMinutes() < HORA_UTC) return { modo: m, nada: true };
     return paso(env, { nuevo: true, modo: m, auto: true }, c);
   }
