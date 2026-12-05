@@ -286,6 +286,15 @@ export function armarResumen(st, filas) {
       ? `⚠️ Verificación: ${v.nOver} ofertas con aporte o relámpago superan 15% propio (por ejemplo ${v.over.slice(0, 5).map(esc).join(', ')}). Este bot no las cargó ni las toca.`
       : `Verificación: ${v.n} ofertas con aporte o relámpago revisadas, ninguna supera 15% propio (máximo aportes ${coma(v.maxA)}%, relámpago ${coma(v.maxR)}%).`);
   }
+  const cb = st.cob;
+  if (cb && cb.filas && cb.filas.length) {
+    const tot = cb.total || 0, pc = n => tot ? ` (${coma(100 * n / tot)}%)` : '';
+    L.push('', `📊 <b>Publicaciones con la promo activa</b>${tot ? ` (de ${tot} activas)` : ''}`);
+    for (const f of [...cb.filas].sort((a, b) => (b.activas || 0) - (a.activas || 0))) {
+      if (f.error) { L.push(`• ${esc(f.nombre)}: no pude contar`); continue; }
+      L.push(`• ${esc(f.nombre)}: ${f.activas}${pc(f.activas)}${f.propuestas ? ` · ${f.propuestas} propuestas sin sumar` : ''}`);
+    }
+  }
   if (st.otros && st.otros.length) L.push('', `Promos de otros tipos que no toco: ${st.otros.slice(0, 6).map(esc).join(', ')}`);
   for (const a of (st.avisos || []).slice(0, 8)) L.push('', `⚠️ ${esc(a)}`);
   let t = L.join('\n');
@@ -349,6 +358,8 @@ export function makePromos(d) {
         .sort((a, b) => ORDEN.indexOf(a.type) - ORDEN.indexOf(b.type))
         .map(p => ({ id: p.id, type: p.type, name: p.name || (p.type === 'LIGHTNING' ? 'Oferta relámpago' : p.type), benefits: p.benefits || null }));
       st.otros = [...new Set(vivas.filter(p => !ORDEN.includes(p.type)).map(p => `${p.name || p.id} (${p.type})`))];
+      // Para la cobertura del resumen (5/12/2026): todas las campañas vivas, también las de tipos que no toca.
+      st.todas = vivas.map(p => ({ id: p.id, type: p.type, name: p.name || (p.type === 'LIGHTNING' ? 'Oferta relámpago' : p.type) }));
       if (r && r.paging && r.paging.total > todas.length) aviso(st, `ML informa ${r.paging.total} promos y solo leí ${todas.length}.`);
       const propia = String(c.env.PROMOS_PROPIA || '').trim();
       if (propia && !todas.some(p => p.id === propia && ['started', 'pending'].includes(String(p.status)))) {
@@ -504,7 +515,7 @@ export function makePromos(d) {
       const v = st.ver;
       const lista = st.promos.filter(p => CON_APORTE.includes(p.type) || p.type === 'LIGHTNING');
       const p = lista[v.i];
-      if (!p) { st.fase = 'resumen'; return; }
+      if (!p) { st.fase = 'cobertura'; return; }
       const estados = ['started', 'pending'];
       const sig = () => { v.sa = null; v.pg = 0; if (++v.s >= estados.length) { v.s = 0; v.i++; } };
       let r;
@@ -525,7 +536,29 @@ export function makePromos(d) {
       if (!sa || v.pg >= 80) sig(); else v.sa = String(sa);
     },
 
-    // 5. Resumen por Telegram.
+    // 5. Cobertura (pedido de Tobias, 5/12/2026): cuántas publicaciones activas tienen la promo activa, por campaña.
+    //    Una consulta por campaña (ML informa el total) y una para el total de publicaciones activas.
+    async cobertura(c, st) {
+      const cb = st.cob || (st.cob = { i: 0, filas: [], total: null });
+      if (cb.total === null) {
+        try { const r = await get(c, `/users/${c.env.ML_SELLER_ID}/items/search?status=active&limit=1`); cb.total = (r && r.paging && r.paging.total) || 0; }
+        catch (e) { cb.total = 0; aviso(st, `No pude contar las publicaciones activas: ${String(e.message).slice(0, 120)}`); }
+        return;
+      }
+      // Los cupones se aplican en el carrito y no se suman por publicación: no entran en la cuenta.
+      const lista = (st.todas || st.promos || []).filter(p => !/COUPON/.test(p.type));
+      const p = lista[cb.i];
+      if (!p) { st.fase = 'resumen'; return; }
+      cb.i++;
+      const cuantos = async est => {
+        const r = await get(c, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=${est}&app_version=v2&limit=1`);
+        return (r && r.paging && Number(r.paging.total)) || ((r && r.results) || []).length;
+      };
+      try { cb.filas.push({ nombre: p.name, tipo: p.type, activas: await cuantos('started'), propuestas: await cuantos('candidate').catch(() => null) }); }
+      catch (e) { cb.filas.push({ nombre: p.name, tipo: p.type, error: String(e.message).slice(0, 80) }); }
+    },
+
+    // 6. Resumen por Telegram.
     async resumen(c, st) {
       const filas = await filasDe(q(c, 'SELECT nombre, clase, estado, motivo, COUNT(*) AS n, SUM(plato) AS pl, MAX(pct) AS mx FROM promo_cand WHERE corrida = ? GROUP BY nombre, clase, estado, motivo', st.corrida));
       st.resumen = armarResumen(st, filas);
@@ -539,7 +572,7 @@ export function makePromos(d) {
 
   function vista(st, c, nota) {
     const av = { promos: 'leyendo las promos', candidatos: `leyendo propuestas (${st.i} de ${st.promos.length} promos, ${st.nCand} propuestas)`,
-      aplicar: `${st.modo === 'on' ? 'sumando' : 'simulando'} (${st.hechas} de ${st.nCand})`, verificar: 'verificando lo cargado', resumen: 'armando el resumen', listo: 'terminó' };
+      aplicar: `${st.modo === 'on' ? 'sumando' : 'simulando'} (${st.hechas} de ${st.nCand})`, verificar: 'verificando lo cargado', cobertura: 'contando publicaciones por promo', resumen: 'armando el resumen', listo: 'terminó' };
     return { corrida: st.corrida, modo: st.modo, fase: st.fase, avance: av[st.fase] || st.fase, fin: st.fase === 'listo', pedidos: c.n,
       nota: nota || undefined, avisos: st.avisos, resumen: st.fase === 'listo' ? st.resumen : undefined, sinAviso: st.sinAviso };
   }
