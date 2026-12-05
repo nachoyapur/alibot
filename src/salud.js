@@ -117,9 +117,20 @@ export function makeSalud({ sendTelegram }) {
     await sendTelegram(env, L.join('\n'), {}, chat(env));
   }
 
+  // Latido para el vigilante externo (Healthchecks.io, 5/12/2026): cada 10 minutos el bot avisa "estoy vivo".
+  // Si deja de llegar, Healthchecks avisa por su cuenta (sirve aunque el bot esté caído entero).
+  // Si alguna parte está con error, manda /fail para que también lo marque. URL en el secreto HEALTHCHECK_URL.
+  async function latido(env) {
+    if (!env.HEALTHCHECK_URL) return;
+    let mal = [];
+    try { mal = (await estado(env)).filter(e => e.caido).map(e => e.nombre); } catch (e) { mal = ['no pude leer el estado: ' + (e.message || e)]; }
+    const url = String(env.HEALTHCHECK_URL).replace(/\/+$/, '') + (mal.length ? '/fail' : '');
+    await fetch(url, { method: 'POST', body: mal.length ? 'Con error: ' + mal.join(', ') : 'Todo OK' }).catch(e => console.error('latido', e));
+  }
+
   async function handle(req, env, url) {
     return new Response(JSON.stringify(await estado(env), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
   }
 
-  return { vigilar, ok, fallo, estado, parteDiario, handle };
+  return { vigilar, ok, fallo, estado, parteDiario, latido, handle };
 }

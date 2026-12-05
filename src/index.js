@@ -440,7 +440,8 @@ export default {
     // Cada parte corre dentro de salud.vigilar (src/salud.js, 4/12/2026): si falla avisa por Telegram y queda anotado
     // para el parte diario. vigilar nunca tira error: si la parte falla devuelve null.
     const V = (m, fn) => salud.vigilar(env, m, fn);
-    if (event.cron === '*/10 * * * *') ctx.waitUntil(V('sync', () => sync.tick(env)));
+    // Cada 10 minutos: sincronización y el latido para el vigilante externo (salud.latido).
+    if (event.cron === '*/10 * * * *') ctx.waitUntil(Promise.allSettled([V('sync', () => sync.tick(env)), salud.latido(env)]));
     else if (event.cron === '*/15 * * * *') ctx.waitUntil((async () => {
       await V('preguntas', () => preguntas.cron(env));
       // Hoja de envíos (src/envios_hoja.js, 4/12/2026).

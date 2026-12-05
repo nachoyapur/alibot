@@ -127,3 +127,7 @@ database_id = "9fb233d1-1775-4de7-a756-af290b2ccd9a"
 [[services]]
 binding = "MAYO"
 service = "bot-mayorista"
+
+# Registros de Cloudflare (5/12/2026): guarda cada error con fecha y hora para poder investigar.
+[observability]
+enabled = true
