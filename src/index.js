@@ -79,6 +79,7 @@ import { makeDeposito } from './deposito.js';
 import { makeDepositoPanel } from './deposito_panel.js';
 import { makeMensajes } from './mensajes.js';
 import { makeSalud } from './salud.js';
+import { makeStockLote } from './stock_lote.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 
 const ML = 'https://api.mercadolibre.com';
@@ -150,7 +151,7 @@ export default {
       }
 
       // Todo lo demás requiere la clave de administrador.
-      if (['/auth/start', '/telegram/chats', '/telegram/setup', '/test', '/check', '/debug/bulk', '/relevamiento', '/relevamiento/paso', '/relevamiento/hoy', '/catalogo', '/catalogo/parte', '/tn/start', '/tn/parte', '/tn/test', '/tn/detalle', '/tn/detalles', '/emparejar'].includes(path) || path.startsWith('/sync/') || path.startsWith('/preguntas/') || path.startsWith('/promos/') || path.startsWith('/publicidad/') || path.startsWith('/publicaciones/') || path.startsWith('/ventas/') || path.startsWith('/seo/') || path === '/titulos' || path.startsWith('/titulos/') || path.startsWith('/precios/') || path === '/carritos' || path.startsWith('/carritos/') || path.startsWith('/mensajes/')) {
+      if (['/auth/start', '/telegram/chats', '/telegram/setup', '/test', '/check', '/debug/bulk', '/relevamiento', '/relevamiento/paso', '/relevamiento/hoy', '/catalogo', '/catalogo/parte', '/tn/start', '/tn/parte', '/tn/test', '/tn/detalle', '/tn/detalles', '/emparejar'].includes(path) || path.startsWith('/sync/') || path.startsWith('/preguntas/') || path.startsWith('/promos/') || path.startsWith('/publicidad/') || path.startsWith('/publicaciones/') || path.startsWith('/ventas/') || path.startsWith('/seo/') || path === '/titulos' || path.startsWith('/titulos/') || path.startsWith('/precios/') || path === '/carritos' || path.startsWith('/carritos/') || path.startsWith('/mensajes/') || path === '/stock/lote' || path.startsWith('/stock/lote/')) {
         const k = url.searchParams.get('key');
         // Clave del hermano (secreto HERMANO_KEY, 26/11/2026): páginas de la Tiendanube minorista (títulos, precios
         // promocionales y SEO) y, desde el 26/11 por pedido de Tobias, las de Mercado Libre: promos, publicaciones,
@@ -421,6 +422,8 @@ export default {
       if (path.startsWith('/precios/promo')) return promosTn.handle(req, env, url);
       // Carrito abandonado por WhatsApp (src/carritos.js, 2/12/2026).
       if (path.startsWith('/mensajes/')) return mensajes.handle(req, env, url);
+      // Cambiar stock en lote con simulación y deshacer (src/stock_lote.js, 7/12/2026).
+      if (path === '/stock/lote' || path.startsWith('/stock/lote/')) return stockLote.handle(req, env, url);
       if (path === '/carritos') return new Response(carritos.page(url.searchParams.get('key')), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if (path === '/carritos/estado') return Response.json(await carritos.estado(env));
       if (path === '/carritos/resultados') { try { return Response.json(await carritos.resultados(env, Math.min(35, Number(url.searchParams.get('dias')) || 7))); } catch (e) { return Response.json({ error: String(e.message || e) }); } }
@@ -1311,6 +1314,7 @@ async function handleTelegram(update, env) {
 }
 
 const sync = makeSync({ mlGet, mlPut, tnFetch, sendTelegram });
+const stockLote = makeStockLote({ mlGet, mlPut });
 const preguntas = makePreguntas({ mlGet, mlSend, tg, tnFetch });
 const promos = makePromos({ mlGet, mlSend, sendTelegram });
 const cuotas = makePublicacionesCuotas({ mlGet });
