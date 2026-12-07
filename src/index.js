@@ -1105,14 +1105,20 @@ function commandChats(env) {
 }
 
 async function tg(env, method, payload) {
-  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const d = await r.json().catch(() => ({}));
-  if (!d.ok) throw new Error(`Telegram ${method}: ${JSON.stringify(d)}`);
-  return d;
+  // Telegram limita cuántos mensajes se mandan por minuto a un mismo grupo (error 429 "Too Many Requests").
+  // Si pasa, espera lo que pide Telegram (hasta 30 segundos) y reintenta, hasta 3 veces (7/12/2026).
+  for (let intento = 0; ; intento++) {
+    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d.ok) return d;
+    const espera = d.error_code === 429 ? Number((d.parameters && d.parameters.retry_after) || 5) : 0;
+    if (espera && espera <= 30 && intento < 3) { await new Promise(res => setTimeout(res, (espera + 1) * 1000)); continue; }
+    throw new Error(`Telegram ${method}: ${JSON.stringify(d)}`);
+  }
 }
 
 function esc(s) {
