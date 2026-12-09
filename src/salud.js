@@ -1,6 +1,6 @@
 // salud.js: vigila que cada parte del bot ande (pedido de Tobias, 4/12/2026).
 //   - Si una parte falla, avisa por Telegram al toque (como mucho una vez cada 2 horas por parte) y avisa cuando vuelve a andar.
-//   - Todos los días a las 8:30 (hora argentina) manda un parte con lo que hizo cada parte en las últimas 24 horas
+//   - Todos los días a las 8:30, 12:30, 16:30 y 20:30 (hora argentina) manda un parte con lo que hizo cada parte en las últimas 24 horas
 //     y marca las que hace mucho que no corren aunque no hayan dado error.
 //   - GET /salud/estado (con la clave de solo lectura en x-clave, o ?key=ADMIN_KEY): el mismo resumen en JSON.
 // Guarda todo en D1 (tablas salud y salud_dia). El chat de los avisos es SALUD_CHAT_ID (o el de órdenes de Tobias).
@@ -97,12 +97,16 @@ export function makeSalud({ sendTelegram }) {
     });
   }
 
-  // Parte diario: una vez por día desde las 8:30 (hora argentina). extra(env) suma líneas propias (por ejemplo, cambios en pedidos).
+  // Parte cada 4 horas (pedido de Tobias, 7/12/2026): 8:30, 12:30, 16:30 y 20:30 (hora argentina). Antes era una vez por
+  // día a las 8:30. extra(env) suma líneas propias (por ejemplo, cambios en pedidos).
   async function parteDiario(env, extra) {
     await tablas(env);
     const ahoraAR = new Date(Date.now() - 3 * 3600e3);
-    if (ahoraAR.getUTCHours() * 60 + ahoraAR.getUTCMinutes() < 8 * 60 + 30) return;
-    const k = 'parte:' + diaAR();
+    const min = ahoraAR.getUTCHours() * 60 + ahoraAR.getUTCMinutes();
+    if (min < 8 * 60 + 30) return;
+    const turno = Math.floor((min - (8 * 60 + 30)) / 240);   // 0: 8:30, 1: 12:30, 2: 16:30, 3: 20:30
+    if (turno > 3) return;
+    const k = 'parte:' + diaAR() + ':' + turno;
     if (await env.DB.prepare('SELECT v FROM salud_flag WHERE k = ?').bind(k).first()) return;
     await env.DB.prepare('INSERT OR REPLACE INTO salud_flag (k, v) VALUES (?, ?)').bind(k, new Date().toISOString()).run();
     const est = await estado(env);

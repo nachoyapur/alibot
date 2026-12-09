@@ -122,6 +122,13 @@ export default {
       // Pop-up de newsletter de la tienda (src/popup.js, 13/11/2026).
       if (path === '/popup.js' || path.startsWith('/popup/')) return popup.handle(req, env, url);
 
+      // /img/ml/D_xxx-I.jpg: devuelve una foto pública de Mercado Libre (para las miniaturas de los dashboards). Solo fotos de mlstatic, sin clave.
+      if (path.startsWith('/img/ml/')) {
+        const f = path.slice(8);
+        if (!/^D_[A-Za-z0-9_-]+\.(jpg|jpeg|webp|png)$/.test(f)) return new Response('no', { status: 400 });
+        const r = await fetch('https://http2.mlstatic.com/' + f, { cf: { cacheTtl: 86400 } });
+        return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'image/jpeg', 'Cache-Control': 'public, max-age=86400' } });
+      }
       // Imágenes de los mails de Perfit (src/imagenes.js, 27/11/2026).
       if (path.startsWith('/img/')) return imagenes.handle(req, env, url);
 
@@ -461,7 +468,7 @@ export default {
       ]);
     })());
     else if (String(event.cron) === '* 0-2,10-23 * * *') ctx.waitUntil((async () => {
-      // Parte diario del bot a las 8:30 (src/salud.js).
+      // Parte del bot cada 4 horas desde las 8:30 (src/salud.js).
       await salud.parteDiario(env, parteExtra).catch(e => console.error('parte diario', e.stack || e));
       // Primero las promos; cuando la corrida de promos del día ya terminó, avanza el reporte de publicidad.
       const r = await V('promos', () => promos.tick(env, event.cron));

@@ -233,3 +233,6 @@ Pruebas: `node --no-warnings promotest.mjs`.
 
 ## Dejar una sola variante (30/11/2026)
 `/publicaciones/dejar?key=...` (src/publicaciones_dejar.js): línea `MLA;id_variante_que_queda`. Pone en 0 el stock de las demás variantes (no las borra), guarda el stock anterior en KV (`dejar_respaldo_MLA...`) y tiene botón Restaurar.
+
+## /img/ml (9/12/2026)
+GET /img/ml/D_xxx-I.jpg devuelve una foto pública de Mercado Libre (http2.mlstatic.com). Sin clave, solo nombres de archivo de fotos de ML. La usa Claude para armar miniaturas en los dashboards.
