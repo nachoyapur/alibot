@@ -6,18 +6,26 @@
 // - Todo cambio queda registrado (tabla D1 panel_log) con mail, IP, país, navegador, antes y después,
 //   y los cambios avisan en el grupo HQ BOT (SALUD_CHAT_ID).
 
+// Herramientas del panel. Las que tienen "pagina" reusan las páginas que ya existen en el bot: el panel las abre
+// en su dominio, les pone la clave por dentro (el usuario nunca la ve) y deja pasar SOLO las rutas de "rutas".
+// clave: 'hermano' usa HERMANO_KEY (ya limitada a estas páginas); 'admin' usa ADMIN_KEY.
 export const PERMISOS = {
-  ml_stock: { nombre: 'Stock de Mercado Libre (en lote)', listo: true },
-  ml_precios: { nombre: 'Precios de Mercado Libre', listo: false },
-  ml_promos: { nombre: 'Promos de Mercado Libre', listo: false },
-  ml_duplicar: { nombre: 'Duplicar publicaciones de Mercado Libre', listo: false },
-  ml_imagenes: { nombre: 'Imágenes de publicaciones de Mercado Libre', listo: false },
-  tn_stock: { nombre: 'Stock de Tiendanube minorista', listo: false },
-  tn_precios: { nombre: 'Precios de Tiendanube minorista', listo: false },
-  tn_titulos: { nombre: 'Títulos de Tiendanube minorista', listo: false },
-  tnm_stock: { nombre: 'Stock de Tiendanube mayorista', listo: false },
-  tnm_precios: { nombre: 'Precios de Tiendanube mayorista', listo: false },
+  ml_stock: { nombre: 'Stock ML en lote', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
+  ml_precios: { nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
+  ml_relampagos: { nombre: 'Ofertas relámpago', desc: 'Ver y cargar las ofertas relámpago propias.', listo: true, pagina: '/promos/relampagos', rutas: ['/promos/relampagos'], clave: 'hermano' },
+  ml_publicaciones: { nombre: 'Pausar, activar y tipo de publicación', desc: 'Pausar, activar, pasar a Clásica o Premium, sacar cuotas.', listo: true, pagina: '/publicaciones/acciones', rutas: ['/publicaciones/acciones'], clave: 'hermano' },
+  ml_duplicar: { nombre: 'Duplicar publicaciones ML', desc: 'Crear una publicación nueva copiando otra, con una variante y sus fotos.', listo: true, pagina: '/publicaciones/nueva', rutas: ['/publicaciones/nueva'], clave: 'hermano' },
+  ml_variantes: { nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
+  ml_dejar: { nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
+  ml_publicidad: { nombre: 'Campañas de Mercado Ads', desc: 'Ver y manejar las campañas de publicidad.', listo: true, pagina: '/publicidad/campanas', rutas: ['/publicidad/campanas'], clave: 'hermano' },
+  ml_exportar: { nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
+  ml_imagenes: { nombre: 'Cambiar fotos de publicaciones ML', desc: 'Subir o cambiar las fotos de una publicación.', listo: false },
+  tn_precios: { nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
+  tn_titulos: { nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
+  tn_stock: { nombre: 'Stock Tiendanube', desc: 'Cambiar stock de la minorista.', listo: false },
+  tnm: { nombre: 'Tiendanube mayorista', desc: 'Títulos, precios y stock de la mayorista.', listo: false },
 };
+const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 
 const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -76,7 +84,7 @@ export function makePanel({ stockLote, sendTelegram }) {
       String(env.SALUD_CHAT_ID || '').trim() || null).catch(e => console.error('panel aviso', e));
   }
 
-  async function handle(req, env, url) {
+  async function handle(req, env, url, interno) {
     const email = await emailDe(req, env);
     if (!email) return new Response('No autorizado. Entrá con tu mail desde el link del panel.', { status: 401 });
     await tablas(env);
@@ -132,6 +140,32 @@ export function makePanel({ stockLote, sendTelegram }) {
         const r = await env.DB.prepare('SELECT * FROM panel_usuarios ORDER BY creado').all();
         return json({ usuarios: (r.results || []).map(x => ({ ...x, permisos: JSON.parse(x.permisos || '[]') })), duenos: dueno(env) });
       }
+      // ---- Páginas existentes del bot, a través del panel
+      const herr = Object.entries(PERMISOS).find(([, v]) => v.rutas && v.rutas.some(r => enRuta(p, r)));
+      if (herr) {
+        const [k, v] = herr;
+        if (!puede(k)) return new Response('No tenés permiso para esta herramienta.', { status: 403 });
+        const clave = v.clave === 'admin' ? env.ADMIN_KEY : env.HERMANO_KEY;
+        if (!clave) return new Response('Falta configurar la clave interna del panel.', { status: 500 });
+        const iu = new URL(url.toString()); iu.hostname = 'interno.panel'; iu.searchParams.set('key', clave);
+        const cuerpo = ['GET', 'HEAD'].includes(req.method) ? null : await req.arrayBuffer();
+        const h = new Headers();
+        for (const n of ['content-type', 'accept', 'user-agent']) if (req.headers.get(n)) h.set(n, req.headers.get(n));
+        const r = await interno(new Request(iu.toString(), { method: req.method, headers: h, body: cuerpo }));
+        const tipo = r.headers.get('content-type') || '';
+        let out = r.body, txt = null;
+        if (/text|json|javascript|csv/.test(tipo)) { txt = (await r.text()).split(clave).join(''); out = txt; }
+        if (cuerpo) {
+          const sin = s => String(s || '').split(clave).join('');
+          iu.searchParams.delete('key');
+          const prev = await env.DB.prepare('SELECT COUNT(*) n FROM panel_log WHERE email = ? AND accion = ? AND ts > ?').bind(u.email, k, new Date(Date.now() - 15 * 60e3).toISOString()).first();
+          await registrar(env, req, u, k, `${req.method} ${iu.pathname}${iu.search} → ${r.status}`, sin(new TextDecoder().decode(cuerpo)).slice(0, 20000), sin(txt).slice(0, 20000));
+          if (!prev || !prev.n) await avisar(env, req, u, `🛠 Está usando <b>${esc(v.nombre)}</b> (${esc(iu.pathname)}).\nEl detalle de cada cambio queda en el historial del panel.`);
+        }
+        const rh = new Headers({ 'Content-Type': tipo || 'text/plain', 'Cache-Control': 'no-store' });
+        if (r.headers.get('content-disposition')) rh.set('Content-Disposition', r.headers.get('content-disposition'));
+        return new Response(out, { status: r.status, headers: rh });
+      }
       return json({ error: 'no existe' }, 404);
     } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }, 500); }
   }
@@ -150,19 +184,22 @@ h2{font-size:17px;margin:0 0 10px}textarea,input,select{font:inherit;padding:8px
 button.b{font:inherit;padding:9px 15px;border-radius:8px;border:1px solid #888;background:#fff;cursor:pointer;margin:8px 6px 0 0}button.p{background:var(--a);color:#fff;border-color:var(--a)}button:disabled{opacity:.45;cursor:default}
 table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--b);padding:6px;text-align:left;vertical-align:top}
 .err{color:#c62828}.ok{color:#2e7d32}.g{color:var(--g);font-size:13px}.chip{display:inline-block;background:#eef2ff;border-radius:5px;padding:1px 6px;margin:1px;font-size:12px}
-.sec{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.sec div{border:1px solid var(--b);border-radius:10px;padding:12px;background:#fafbfc}.sec .no{opacity:.5}
+.sec{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.sec div{border:1px solid var(--b);border-radius:10px;padding:12px;background:#fafbfc}.sec .no{opacity:.5}.sec .t{cursor:pointer}.sec .t:hover{border-color:var(--a);background:#f3f7ff}
+body.full main{max-width:none;margin:0;padding:0}.barra{display:flex;gap:12px;align-items:center;padding:6px 14px;background:#fff;border-bottom:1px solid var(--b)}.barra .b{margin:0}.barra a{margin-left:auto;font-size:13px;color:var(--a)}
+iframe{border:0;width:100%;height:calc(100vh - 106px);background:#fff}.sello{height:22px;opacity:.85;margin-left:4px}
 label.ck{display:block;font-size:14px}label.ck input{width:auto;margin-right:6px}
 </style></head><body>
-<header><h1>Panel PF</h1><nav id="nav"></nav><span id="yo"></span></header><main id="m"></main>
+<header><h1>Panel PF</h1><img class="sello" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAH0AAAAwCAYAAAA8RnWXAAALVElEQVR42t2ca6xdRRXHf/txzr193NsHLZQg+ELiC7RYEAGjWEKNkqiAmNAYjfLBCBhsTNR+aIgRjdEYDDEGTY2RBAyRRD+YmGBCKLGKCfGLjX5RqrWAlD7o7W3vuefsPX44a+zq3Jn9Ovvce+okO/ucPbPnsdaaNWv9Z83G1E+5MeZ+YwzGmK7c75a8BWNMT35vlTyMMevlWWbaSX25P2CMiVU72+X5ovTTGGM+I3mr5b5fjcMYY5518r8gzweqTBvpYal/rdwfUn21dFmvxrJVnvWErkborOm+y9PHPZI3I/fHHJqZmGap6XttpUjuFwKper5e5Q/k9ybnnQ1yz+W+2cm/QO4D9WyUZOR+kdNOGyn21FfKmzTQyVz9TjwVN+l4JvWaQH7ieZbLFXnqQjG2CtGr5psSmlRpL/YQP2JCUhqYRUnJLIsazMykpN6QJMcFArJumYgZNej7xKbUkdAI6AEHgNfk93tFJdr8OlJvUx/4k7zblcsohkXAW4CO896L0peOMwNzYcI+NevHmU4Cf5a2ohLh6ANXAlvOB6ZbQv4R+JwM9DjwCPD5EWfJaeA2mbVdYJW0F0ubObAXuEY9XwC+BjwBTHkELZY+jjPZvjwCPFhhnU+k33cBP5J+T/xMBzgE/APYKIM45FmTEpl9nYL1OJX8WIj3YmDNTIWYB4XpNp0BnhFt01Pt6H5MOzM9bZk+tq/PiuYrU/e2b/tE0KccIe2oy7dsdRVN04BQdZXmSwJlbBtdXzu+iq1xdEzuPc/A5kSN9eXZnLNE2Pf7FQg7cIwzrfKn5R5LfhZ4F6fPbadph3h5iRE553l2Ruhh+3jaU+YV9fuoR/jmgEW5CGi6ubJ2Uo+pfxPwkFS4AHzCw9B7xQUxwFrgZnmu1+SvAv8SybMWrbYLIvU7Bq4LqFcjzL4A+DhwqQwq8kj4R9XvQctqXi8vVwA7ZULEnjX9emDGqeN9wANKwG/2aK+fAIelrctUvp3RXwG2AvPy/w6PTfZJ4es0MAt8aIkrVwAmZCVgSl4BbMmkXO4AIrlTjy8dN8ZcrsCXHcaYU1J+oPqXqXZ0WpT7Lnl/jdz/qsAXI/91/m4FNNkytyvQpGOM+bYDrOg+DCrSpAwAGyW/kHchPz0qcfKN47qZgIET8lWjBv7ramBNgQ2hDa9xu2/rlab0aRxTMK64BvjUBt2XlElrNFhUZhy+sos2WVVvCgQoLhEwXSYeAV3sq2UnGUGQmyKRo/Cq0NrV6+9KwKwDj+EWImwIRTOeOvqOi9pv2L/IA1SZCsxYSboGwZmXgF8BR5TxtRL9eklcx66yVl3izYvxc8IzllgMrd86Xsi3gHeKUCXAXxwsvqkv/xSwX/5vB250jNfDwM+VEK4U0/upg2en0vkvThCWkDszV/f1UWBXxXqsNf8Y4b2Bpn48wA+A38jvRwXBW6fyfw/snlTsvSszYEpmR+JZ9zJnZsQe42rgEKVTU31auDf1YPC63lVKE/j6YZzyseM25h4sog7TU+XLTysAxXgMvERprmRMRmfuCPCSdkLWe6bW1CozIKuwNjbFyBcdwCP39DWr0Y9Rd+V840oEsVtQdkPcAl3bSFkdQy4Vgl8n65NOTwPPy2Az4CrgFtVAIuuXRZimgPtKXJkiPDsDtql34wCDLhcAp47rdgz4qSqfO9qmalzB3cC75fe7xMUM0bUvoMnVY3Az98tlNcqtwFt1O2VMB7hdkCCd9gjTU2HITcB3nTL7FNPXePKbpqTAGLq2QTvHhenpCP0B+JRcZakjkOyngc+OYWZ/X5g+LUy/F9hRx2Wz+G7PeX4yUKYnM8S1uO26OYpUJxUYc0baySrsf1utc8gZS1wCfBQZipmzuVJE16PS135Ne6doLFaIdTuvSDsDS79UrYFZwK+NFcqk3SHX8IoVjhwXqMJ4hIH1HSzcFARdxAHjMHUMuW4DwMP2JfcYtC4eoA3GEM3ilpju2/1b0k6qpMzeZwssVAI+7Spnq9XVIlEL0lzF8MrG2I7bXmfEuMIZD83apofl5zntRMaYNzrSckqAGTsbZhnuresZcETK2TIzDAMQNSJ12HGlXt/QkCuS7BNKnVnh2xJox+7bPwW8WS0BfwPeJnbHvPjSD4pKTKXMHcCTqq4NDPH3OuOZA15VNNsofrxpEbY1YpieVO1sZrgT+r92UuCFCmv6yQJM1+6vz5X4ji8sAx59pkI7iy20edwRtrp9jYQ5x5ZBIx2R6xzpjxr6qqZlhpll8qtZhtBsM0Jfy+qIGtZ3DtNNCSrmU+9VVG9Ivdu6XxNJt+FUmzyBB22jjwOP4dYkueo9B/6jwJkEuKTCNqtLs38qe6krdWiavSoaNVIBLJscQXHV+1L+quAA97KnKPY0PNGxTdW1wZP/Y8mblfuTZnlTPkIQxQ899d0q+Ykx5rKGp2M2qHa2efLvcXhzv6fMHqfMkiutsc1pKkqt9TsHBS5OyrlxdRpCNWPaj3ZdtlG3fftqp06HNNkw76MqLt9U3Kkzjt/fVzTpis3iYhcDRxtETTZcfINMHTWUFcSghYCRjtoM6HjKxCrKM/IAHj5wxiiiUBPLt+0sNgzw6BTYRcbjw/tonxRE/ESKHiYQQRt5aNIK00PoWAjxmlJr0qgGWVrSx6iFNfrSMUS7dBies2PS497rWKfPA78IqC470w8y+u7Qr4E/yP9rgDuVSo2AlxkeKjg9QjTKsRrn4qrS6GXgS4HDDtag/BjDjaxsuc+5pQ1dpCeA7425b6cZbuwckP+3CNN1qNPTwDdoN1ijDaafAB6u4AHcqMYy0UyPlOsTq1Ol7nrTKyFk5BhBUWCPfo38nnGMl0SMpTXOHnrizPhxBlEUjW0qoH1scMq680W9a8IuKqbTMDgiEzg3czZ0IiU4NrB/Qc3ISPWj3xLK1jYathDIW1Do4XnFdKOIngM3yBp2RK1Z35S1LbT/vEMIYGf89Y7dMAv8TFR47Mn3GX8zwNcVbt4DfskQX7f9uoulgZGPt6hirca7D7jYYyvY2b+jJIZ/4tb03GHA22W97Ss3Ym+A6ZYoV8plAqHNMfBB4AOe56FQo+3C9L4a3ylh+pQwYDfwDmVwHhCmtxW9MgDexPAI08YKcGrcoj0x1pkemvl5ww8WhFy2UFy5CUCMqaOBfPvLHUf4xrEVqzGFifkCRdtM1wSMGg62zmmNNIAFGOc0jE+YcscDyMe0pufw/+GnU2CczMsVOxE5ZcZcE9jVonpHJmyXrUq/ByXhVBPP9EwFQd7DEE+3a9TBEpj2ObWW5iV4ua+OaXm/P+GMtkL9d4ancayncifDQM78fGF65MSiHQwwOfZYqFatPsPwVEhbSwsBYyxy4seiFdqffw74jhLkC4Xpeq8iURsvoTjDWNE/Xk6mD5ShFDrarE/BnPLUYePq9EmarKYx6J60WShZ36scMqgT914ndYXeM6IRpwIoZF4AC/fUePKm+ERTRO5qQcKqGEJGJNpH3L76ekNfCULe8HjR+9WMsAzbIvWm4lrOrpB6v4jhAQh7tGm9p+x7GJ6BG4i753owNwC/Yxgk0WX4VYqxM90O4DbgdTXChd9Q4GN3RGK/DHykIVhhP7qz1XO2facIqSX8xSzvVy9tP7Yx3ECys/Qqz9bsXuDfQqPNHh7tlPdsUOq1TWL0m6r3tZz9lkkbPi3Ahzn7HZY2iX2JXKxw3NwqAZuKXNUr5Arlr2b4Xb8Vg2HzhoZfyHA6rtaxqMVvpeYevL6KYdh2BI/xHIyIAh9WMgFgqUodIzHdlCBlyRg8iXQMxK5r5UYr+KnRuIU6TJkXEld4+RBnd7raRO9Oes5cTQJsOfBY7/OB41WoT6v2nP+lxB9DmmcYUVvY7n8B529vWsue7n0AAAAASUVORK5CYII="><nav id="nav"></nav><span id="yo"></span></header><main id="m"></main>
 <script>
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const api=(p,b)=>fetch(p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
 let yo=null,lote=null;const M=()=>document.getElementById('m');
 async function ini(){yo=await api('/api/yo');document.getElementById('yo').textContent=yo.nombre+' · '+yo.email;
- const t=[['inicio','Inicio']];if(yo.permisos.includes('ml_stock'))t.push(['stock','Stock ML']);if(yo.dueno)t.push(['usuarios','Usuarios'],['historial','Historial']);
+ const t=[['inicio','Herramientas']];if(yo.dueno)t.push(['usuarios','Usuarios'],['historial','Historial']);
  document.getElementById('nav').innerHTML=t.map(x=>'<button data-t="'+x[0]+'" onclick="ir(this.dataset.t)">'+x[1]+'</button>').join('');ir('inicio')}
-function ir(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));({inicio,stock,usuarios,historial})[t]()}
-function inicio(){M().innerHTML='<div class="card"><h2>Qué podés hacer</h2><div class="sec">'+Object.entries(yo.catalogo).filter(([k])=>yo.permisos.includes(k)).map(([k,v])=>'<div class="'+(v.listo?'':'no')+'"><b>'+esc(v.nombre)+'</b><br><span class="g">'+(v.listo?'Disponible':'Próximamente')+'</span></div>').join('')+'</div><p class="g">Todo lo que se cambia desde acá queda registrado con tu mail.</p></div>'}
+function ir(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.body.classList.remove('full');({inicio,stock,usuarios,historial})[t]()}
+function abrir(k){const v=yo.catalogo[k];if(v.propio==='stock'){stock();return}document.body.classList.add('full');M().innerHTML='<div class="barra"><button class="b" onclick="ir(\\'inicio\\')">‹ Herramientas</button><b>'+esc(v.nombre)+'</b><a href="'+v.pagina+'" target="_blank">Abrir en otra pestaña ↗</a></div><iframe src="'+v.pagina+'"></iframe>'}
+function inicio(){const L=Object.entries(yo.catalogo).filter(([k])=>yo.permisos.includes(k));M().innerHTML='<div class="card"><h2>Herramientas</h2><div class="sec">'+L.map(([k,v])=>v.listo?'<div class="t" onclick="abrir(\\''+k+'\\')"><b>'+esc(v.nombre)+'</b><br><span class="g">'+esc(v.desc)+'</span></div>':'<div class="no"><b>'+esc(v.nombre)+'</b><br><span class="g">Próximamente</span></div>').join('')+'</div><p class="g">Todo lo que se cambia desde acá queda registrado con tu mail y tu IP.</p></div>'}
 function stock(){M().innerHTML='<div class="card"><h2>Stock de Mercado Libre en lote</h2><p class="g">Una línea por publicación o variante: <code>MLA123456;id_variante;stock</code>. Sin variantes: <code>MLA123456;;stock</code>. Primero se simula (no cambia nada), después se aplica, y se puede deshacer.</p><textarea id="l"></textarea><br><button class="b" onclick="sim()">1. Simular</button><button class="b p" id="ba" onclick="apl()" disabled>2. Aplicar</button><button class="b" id="bd" onclick="des()" disabled>Deshacer</button><p id="est"></p><div id="t"></div></div>'}
 const tabla=f=>document.getElementById('t').innerHTML='<table><tr><th>Publicación</th><th>Antes</th><th>Después</th><th>Estado</th></tr>'+f.map(x=>'<tr><td>'+esc(x.titulo)+'<br><span class="g">'+esc(x.item)+(x.var?' v'+esc(x.var):'')+'</span></td><td>'+(x.antes??'')+'</td><td><b>'+x.despues+'</b></td><td class="'+(x.estado==='error'||x.detalle?'err':x.estado==='aplicada'?'ok':'')+'">'+esc(x.estado)+(x.detalle?' · '+esc(x.detalle):'')+'</td></tr>').join('')+'</table>';
 const est=t=>document.getElementById('est').textContent=t;

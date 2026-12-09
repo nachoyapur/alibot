@@ -89,7 +89,7 @@ const AUTH = 'https://auth.mercadolibre.com.ar/authorization';
 export default {
   async fetch(req, env, ctx) {
     // Panel PF: en su propio dominio solo responde el panel (login con mail por Cloudflare Access).
-    if (env.PANEL_HOST && new URL(req.url).hostname === String(env.PANEL_HOST).trim()) return panel.handle(req, env, new URL(req.url));
+    if (env.PANEL_HOST && new URL(req.url).hostname === String(env.PANEL_HOST).trim()) return panel.handle(req, env, new URL(req.url), r => this.fetch(r, env, ctx));
     const url = new URL(req.url);
     const path = url.pathname;
     try {
