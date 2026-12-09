@@ -6,6 +6,11 @@ compatibility_date = "2026-09-01"
 # Cada 15 minutos: repaso de preguntas de Mercado Libre sin responder.
 # Cada minuto de 7:00 a 23:59 de Buenos Aires (10 a 2:59 UTC): promos de ML (arranca 7:00), después el reporte de
 # publicidad y después las relámpago propias (que pueden seguir hasta la noche).
+# La dirección de siempre (stock-alertas.pfstock.workers.dev) tiene que seguir andando: ML, Telegram y Tiendanube avisan ahí.
+workers_dev = true
+# Panel PF (9/12/2026): en gestionpf.com.ar solo responde el panel, con login con mail (Cloudflare Access).
+routes = [ { pattern = "gestionpf.com.ar", custom_domain = true } ]
+
 [triggers]
 crons = ["*/30 * * * *", "*/10 * * * *", "*/15 * * * *", "* 0-2,10-23 * * *", "3,13,23,33,43,53 * * * *"]
 
@@ -20,6 +25,11 @@ binding = "IMG"
 bucket_name = "pf-mails"
 
 [vars]
+# Panel PF (src/panel.js): dominio, equipo y app de Cloudflare Access, y dueño (ve todo y maneja usuarios).
+PANEL_HOST = "gestionpf.com.ar"
+ACCESS_TEAM = "snowy-limit-41b8"
+ACCESS_AUD = "e98fb301eb391ab602ff7093e721ed7f71fc759c5e5987e52bf7a127ffb277a2"
+PANEL_DUENO = "tobiasyapurali@gmail.com"
 # Grupo de Telegram "HQ BOT": avisos de fallas y parte diario de las 8:30 (src/salud.js).
 SALUD_CHAT_ID = "-5328694124"
 # Hoja de envíos (src/envios_hoja.js, 4/12/2026): dirección del Apps Script que escribe "envios claude 2026". Vacía = apagado.
