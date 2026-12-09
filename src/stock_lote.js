@@ -73,7 +73,7 @@ export function makeStockLote({ mlGet, mlPut }) {
     } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }, 500); }
     return json({ error: 'no existe' }, 404);
   }
-  return { handle, simular };
+  return { handle, simular, correr };
 }
 
 const PAGINA = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -80,6 +80,7 @@ import { makeDepositoPanel } from './deposito_panel.js';
 import { makeMensajes } from './mensajes.js';
 import { makeSalud } from './salud.js';
 import { makeStockLote } from './stock_lote.js';
+import { makePanel } from './panel.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 
 const ML = 'https://api.mercadolibre.com';
@@ -87,6 +88,8 @@ const AUTH = 'https://auth.mercadolibre.com.ar/authorization';
 
 export default {
   async fetch(req, env, ctx) {
+    // Panel PF: en su propio dominio solo responde el panel (login con mail por Cloudflare Access).
+    if (env.PANEL_HOST && new URL(req.url).hostname === String(env.PANEL_HOST).trim()) return panel.handle(req, env, new URL(req.url));
     const url = new URL(req.url);
     const path = url.pathname;
     try {
@@ -1328,6 +1331,7 @@ async function handleTelegram(update, env) {
 
 const sync = makeSync({ mlGet, mlPut, tnFetch, sendTelegram });
 const stockLote = makeStockLote({ mlGet, mlPut });
+const panel = makePanel({ stockLote, sendTelegram });
 const preguntas = makePreguntas({ mlGet, mlSend, tg, tnFetch });
 const promos = makePromos({ mlGet, mlSend, sendTelegram });
 const cuotas = makePublicacionesCuotas({ mlGet });
