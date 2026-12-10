@@ -161,6 +161,20 @@ export default {
         return Response.json(r, { status: r.ok ? 200 : 400 });
       }
 
+      // Prueba de la API de clips de ML (10/12/2026): manda un archivo VACÍO (no es un video) para ver si ML deja usar
+      // la subida de clips con esta app. No puede subir nada real: ML lo rechaza por archivo inválido si la API está habilitada.
+      if (path === '/ml/clips/probar' && env.LECTURA_KEY && req.headers.get('x-clave') === env.LECTURA_KEY) {
+        const item = (url.searchParams.get('item') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const res = {};
+        for (const [n, u] of [['marketplace', `/marketplace/items/${item}/clips/upload`], ['items', `/items/${item}/clips/upload`], ['items_clips', `/items/${item}/clips`]]) {
+          const token = await getAccessToken(env, false);
+          const fd = new FormData(); fd.append('file', new Blob([new Uint8Array(16)], { type: 'video/mp4' }), 'prueba.mp4');
+          const r = await fetch(`${ML}${u}`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd });
+          res[n] = { status: r.status, body: (await r.text()).slice(0, 400) };
+        }
+        return Response.json(res);
+      }
+
       // Todo lo demás requiere la clave de administrador.
       if (['/auth/start', '/telegram/chats', '/telegram/setup', '/test', '/check', '/debug/bulk', '/relevamiento', '/relevamiento/paso', '/relevamiento/hoy', '/catalogo', '/catalogo/parte', '/tn/start', '/tn/parte', '/tn/test', '/tn/detalle', '/tn/detalles', '/emparejar'].includes(path) || path.startsWith('/sync/') || path.startsWith('/preguntas/') || path.startsWith('/promos/') || path.startsWith('/publicidad/') || path.startsWith('/publicaciones/') || path.startsWith('/ventas/') || path.startsWith('/seo/') || path === '/titulos' || path.startsWith('/titulos/') || path.startsWith('/precios/') || path === '/carritos' || path.startsWith('/carritos/') || path.startsWith('/mensajes/') || path === '/stock/lote' || path.startsWith('/stock/lote/')) {
         const k = url.searchParams.get('key');
