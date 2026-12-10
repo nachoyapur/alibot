@@ -210,7 +210,73 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ error: 'no existe' }, 404);
   }
 
-  return { tienda, mlFotos };
+  // ---------------- Fotos de Tiendanube (minorista directo, mayorista por bot-mayorista /panel/tn/img)
+  const tnCall = (env, td) => td === 'tn'
+    ? (m, ruta, cuerpo) => tnFetch(env, m, ruta, cuerpo)
+    : async (m, ruta, cuerpo) => (await mayo(env, '/panel/tn/img', { method: 'POST', body: JSON.stringify({ metodo: m, ruta, cuerpo }) })).data;
+  const vistaProd = p => ({ id: p.id, nombre: tnNom(p.name),
+    fotos: (p.images || []).sort((a, b) => a.position - b.position).map(i => ({ id: i.id, src: i.src, pos: i.position })),
+    variantes: (p.variants || []).map(v => ({ id: v.id, nombre: (v.values || []).map(tnNom).join(' / '), foto: v.image_id || null })) });
+  async function tnFotos(req, env, url, log) {
+    const [, , td, , accion] = url.pathname.split('/');   // /x/<td>/fotos[/accion]
+    if (!TIENDAS[td]) return json({ error: 'no existe' }, 404);
+    const lote = url.searchParams.get('lote') === '1';
+    if (!accion) return html(pagTnFotos(td, lote));
+    const C = tnCall(env, td), T = td === 'tn' ? minorista(env) : mayorista(env);
+    const leerP = async pid => { const p = await C('GET', `/products/${Number(pid)}?fields=id,name,images,variants`); if (!p || !p.id) throw new Error('No encontré el producto ' + pid); return p; };
+    try {
+      if (accion === 'buscar') return json(await T.buscar((url.searchParams.get('q') || '').trim()));
+      if (accion === 'ver') return json(vistaProd(await leerP(url.searchParams.get('id'))));
+      if (req.method !== 'POST') return json({ error: 'usar POST' }, 405);
+      const b = await req.json().catch(() => ({}));
+      const pid = Number(b.producto);
+      if (!pid) throw new Error('Falta el producto.');
+      if (accion === 'subir') {
+        // b.data = imagen en base64 (sin el "data:...;base64,"), b.nombre, b.pos (opcional, 1 = la principal)
+        if (!b.data || String(b.data).length > 14e6) throw new Error('Imagen vacía o de más de 10 MB.');
+        const antes = await leerP(pid);
+        if ((antes.images || []).length >= 250) throw new Error('El producto ya tiene demasiadas fotos.');
+        const cuerpo = { attachment: String(b.data), filename: String(b.nombre || 'foto.jpg').slice(0, 100) };
+        if (b.pos) cuerpo.position = Math.max(1, Number(b.pos) || 1);
+        await C('POST', `/products/${pid}/images`, cuerpo);
+        const p = vistaProd(await leerP(pid));
+        await log(td + '_fotos', `Foto nueva en ${TIENDAS[td]}: ${p.nombre} (producto ${pid})${b.pos ? ', posición ' + b.pos : ''}`, (antes.images || []).length + ' fotos', p.fotos.length + ' fotos', b.silencio ? null : `• ${esc(p.nombre)}: foto nueva${b.pos ? ' en la posición ' + b.pos : ''}`);
+        return json(p);
+      }
+      if (accion === 'orden') {
+        const ids = (b.fotos || []).map(Number).filter(Boolean);
+        const antes = vistaProd(await leerP(pid));
+        for (let i = 0; i < ids.length; i++) {
+          // Se mandan todas en orden: Tiendanube corre las demás cada vez, así que al final quedan como se pidió.
+          if (antes.fotos.some(f => f.id === ids[i])) await C('PUT', `/products/${pid}/images/${ids[i]}`, { position: i + 1 });
+        }
+        const p = vistaProd(await leerP(pid));
+        await log(td + '_fotos', `Orden de fotos en ${TIENDAS[td]}: ${p.nombre}`, antes.fotos.map(f => f.id), p.fotos.map(f => f.id));
+        return json(p);
+      }
+      if (accion === 'borrar') {
+        const iid = Number(b.foto);
+        await C('DELETE', `/products/${pid}/images/${iid}`);
+        const p = vistaProd(await leerP(pid));
+        await log(td + '_fotos', `Foto borrada en ${TIENDAS[td]}: ${p.nombre} (foto ${iid})`, iid, null, `• ${esc(p.nombre)}: se borró una foto`);
+        return json(p);
+      }
+      if (accion === 'variante') {
+        await C('PUT', `/products/${pid}/variants/${Number(b.variante)}`, { image_id: Number(b.foto) || null });
+        const p = vistaProd(await leerP(pid));
+        await log(td + '_fotos', `Foto de variante en ${TIENDAS[td]}: ${p.nombre} (variante ${b.variante})`, null, b.foto);
+        return json(p);
+      }
+      if (accion === 'fin') {
+        const ok = (b.ok || []).slice(0, 300);
+        if (ok.length) await log(td + '_fotos', `Fotos en lote ${TIENDAS[td]}: ${ok.length} productos`, null, ok, `Fotos en lote (${TIENDAS[td]}): ${ok.length} productos` + (b.errores ? `\n⚠️ ${b.errores} con error` : ''));
+        return json({ ok: true });
+      }
+    } catch (e) { return json({ error: txt(e) }, 400); }
+    return json({ error: 'no existe' }, 404);
+  }
+
+  return { tienda, mlFotos, tnFotos };
 }
 
 const ESTILO = `<style>
@@ -246,6 +312,61 @@ async function guardar(){const c=[...document.querySelectorAll('tr.cam')].map(tr
  if(!c.length||!confirm('¿Guardar '+c.length+' cambios en la Tiendanube ${tienda}?'))return;document.getElementById('g').disabled=true;est('Guardando...');
  const d=await fetch(B+'/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
  const R=d.resultados||[],ok=R.filter(x=>x.ok).length,mal=R.filter(x=>x.error);est(d.error?'<span class="err">'+esc(d.error)+'</span>':'<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
+</script></body></html>`;
+};
+
+// Fotos de Tiendanube: un producto (ver, ordenar, borrar, subir, foto por variante) o muchos (una foto a cada uno).
+const pagTnFotos = (td, lote) => {
+  const tienda = td === 'tn' ? 'minorista' : 'mayorista';
+  const tabs = `<style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}
+.fotos{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.f{width:130px;border:1px solid #e5e7eb;border-radius:10px;padding:6px;text-align:center;background:#fafbfc}.f img{width:118px;height:118px;object-fit:contain;background:#fff;border-radius:6px}.f button{padding:2px 8px;font-size:13px;margin:2px}
+.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:14px;text-align:center;color:#6b7280;cursor:pointer;margin:10px 0}.drop.on{border-color:#1a73e8;background:#f3f7ff}select{font:inherit;padding:6px;border-radius:7px}td img{width:54px;height:54px;object-fit:contain}
+textarea{width:100%;height:110px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}.prod{cursor:pointer;color:#1a73e8}</style>
+<div class="tabs"><a href="/x/${td}/fotos"${lote ? '' : ' class="on"'}>Un producto</a><a href="/x/${td}/fotos?lote=1"${lote ? ' class="on"' : ''}>Muchos productos</a></div>`;
+  const comun = `const B='/x/${td}/fotos';const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const est=t=>document.getElementById('est').innerHTML=t;const post=(a,b)=>fetch(B+'/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+const b64=f=>new Promise((ok,mal)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=mal;r.readAsDataURL(f)});`;
+  if (!lote) return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos Tiendanube</title>${ESTILO}</head><body>${tabs}
+<p class="g">Tiendanube <b>${tienda}</b>. Buscá el producto, tocá su nombre y manejá sus fotos. Subir y borrar se guarda al instante; el orden se guarda con "Guardar orden".</p>
+<form onsubmit="buscar();return false"><input id="q" placeholder="Ej: platos de sitio celebremos" style="width:60%"> <button>Buscar</button></form><div id="r"></div><div id="p"></div><p id="est"></p>
+<script>${comun}
+let P=null,F=[];
+async function buscar(){est('Buscando...');const d=await fetch(B+'/buscar?q='+encodeURIComponent(document.getElementById('q').value)).then(r=>r.json());const L=d.productos||[];
+ document.getElementById('r').innerHTML=L.length?'<table><tr><th>Producto</th><th>Id</th><th>Variantes</th></tr>'+L.map(p=>'<tr><td class="prod" onclick="ver('+p.id+')">'+esc(p.nombre)+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td class="g">'+p.id+'</td><td class="g">'+p.variantes.length+'</td></tr>').join('')+'</table>':'<p class="g">'+(d.error?'<span class="err">'+esc(d.error)+'</span>':'No encontré productos.')+'</p>';est('')}
+async function ver(id){est('Cargando...');const d=await fetch(B+'/ver?id='+id).then(r=>r.json());if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}mostrar(d);est('')}
+function mostrar(d){P=d;F=d.fotos.map(f=>f.id);document.getElementById('r').innerHTML='';pintar()}
+function pintar(){const src=id=>(P.fotos.find(f=>f.id===id)||{}).src||'';
+ document.getElementById('p').innerHTML='<h3>'+esc(P.nombre)+' <span class="g">(id '+P.id+')</span></h3><div class="fotos">'+F.map((id,i)=>'<div class="f"><img src="'+esc(src(id))+'"><div><b>'+(i+1)+'</b> '+(i?'<button onclick="mov('+i+',-1)">◀</button>':'')+(i<F.length-1?'<button onclick="mov('+i+',1)">▶</button>':'')+'<button onclick="borrar('+id+')">✕</button></div></div>').join('')+'</div>'
+ +'<button class="p" onclick="orden()">Guardar orden</button><div class="drop" id="dr" onclick="document.getElementById(\\'file\\').click()">Arrastrá fotos acá o tocá para elegirlas (se agregan al final)</div><input type="file" id="file" accept="image/*" multiple hidden onchange="subir(this.files)">'
+ +(P.variantes.length>1?'<h4>Foto de cada variante</h4><table>'+P.variantes.map(v=>'<tr><td>'+esc(v.nombre)+'</td><td><select onchange="variante('+v.id+',this.value)"><option value="">(ninguna)</option>'+P.fotos.map((f,i)=>'<option value="'+f.id+'"'+(v.foto===f.id?' selected':'')+'>Foto '+(i+1)+'</option>').join('')+'</select></td></tr>').join('')+'</table>':'');
+ const dr=document.getElementById('dr');dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');subir(e.dataTransfer.files)}}
+function mov(i,d){[F[i],F[i+d]]=[F[i+d],F[i]];pintar()}
+async function orden(){est('Guardando orden...');const d=await post('orden',{producto:P.id,fotos:F});if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}mostrar(d);est('<span class="ok">Orden guardado.</span>')}
+async function borrar(id){if(!confirm('¿Borrar esta foto del producto?'))return;est('Borrando...');const d=await post('borrar',{producto:P.id,foto:id});if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}mostrar(d);est('<span class="ok">Borrada.</span>')}
+async function variante(v,f){est('Guardando...');const d=await post('variante',{producto:P.id,variante:v,foto:f});if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}mostrar(d);est('<span class="ok">Listo.</span>')}
+async function subir(fs){for(const f of fs){est('Subiendo '+esc(f.name)+'...');const d=await post('subir',{producto:P.id,nombre:f.name,data:await b64(f)});if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}mostrar(d)}est('<span class="ok">Subidas.</span>')}
+</script></body></html>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos Tiendanube en lote</title>${ESTILO}</head><body>${tabs}
+<p class="g">Tiendanube <b>${tienda}</b>. <b>1.</b> Pegá los productos, uno por línea, con su <b>id de producto</b> (el Claude de administración te los arma).</p>
+<textarea id="l" placeholder="123456789&#10;987654321"></textarea>
+<p class="g"><b>2.</b> Arrastrá las fotos. Si el nombre del archivo tiene el id del producto se asigna sola; si no, en el orden de la lista.</p>
+<div class="drop" id="dr" onclick="document.getElementById('file').click()">Arrastrá las fotos acá o tocá para elegirlas</div><input type="file" id="file" accept="image/*" multiple hidden>
+<label><input type="checkbox" id="misma"> Usar la primera foto para todos</label>
+<p class="g"><b>3.</b> Posición: <input type="number" id="pos" value="2" min="1" style="width:70px"> <span class="g">(1 = la principal)</span></p>
+<p><button onclick="armar()">Revisar</button> <button class="p" id="go" onclick="correr()" disabled>Subir y guardar</button> <span id="est"></span></p><div id="t"></div>
+<script>${comun}
+let F=[],R=[];const dr=document.getElementById('dr');dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');F=F.concat([...e.dataTransfer.files]);armar()};document.getElementById('file').onchange=e=>{F=F.concat([...e.target.files]);armar()};
+function armar(){R=document.getElementById('l').value.split(/\\n/).map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/\\d{5,}/);return{linea:x,id:m?m[0]:'',file:null,est:m?'':'id no válido'}});
+ const misma=document.getElementById('misma').checked,usadas=new Set();
+ if(misma)R.forEach(r=>r.file=F[0]||null);else{R.forEach(r=>{if(!r.id)return;const f=F.find(f=>!usadas.has(f)&&f.name.replace(/\\D+/g,' ').split(' ').includes(r.id));if(f){r.file=f;usadas.add(f)}});const libres=F.filter(f=>!usadas.has(f));R.filter(r=>r.id&&!r.file).forEach(r=>r.file=libres.shift()||null)}
+ document.getElementById('t').innerHTML=R.length?'<table><tr><th>Producto</th><th>Foto</th><th>Estado</th></tr>'+R.map((r,i)=>'<tr><td>'+esc(r.id||r.linea)+'</td><td>'+(r.file?'<img id="im'+i+'"> <span class="g">'+esc(r.file.name)+'</span>':'<span class="err">sin foto</span>')+'</td><td id="e'+i+'" class="'+(r.ok?'ok':r.est?'err':'')+'">'+esc(r.ok?'✓ Guardada':r.est)+'</td></tr>').join('')+'</table>':'';
+ R.forEach((r,i)=>{if(r.file){const im=document.getElementById('im'+i);if(im)im.src=URL.createObjectURL(r.file)}});const ok=R.filter(r=>r.id&&r.file).length;document.getElementById('go').disabled=!ok;est(R.length?ok+' de '+R.length+' listas.':'')}
+async function correr(){const pos=document.getElementById('pos').value;const todo=R.filter(r=>r.id&&r.file&&!r.ok);if(!confirm('¿Subir la foto a '+todo.length+' productos de Tiendanube ${tienda}?'))return;
+ document.getElementById('go').disabled=true;let n=0,mal=0;const cache=new Map();
+ for(const r of todo){n++;est('Guardando '+n+' de '+todo.length+'...');const ce=document.getElementById('e'+R.indexOf(r));
+  try{let data=cache.get(r.file);if(!data){data=await b64(r.file);cache.set(r.file,data)}const d=await post('subir',{producto:r.id,nombre:r.file.name,data,pos,silencio:1});if(d.error)throw new Error(d.error);r.ok=true;ce.className='ok';ce.textContent='✓ Guardada'}catch(e){mal++;r.est=e.message;ce.className='err';ce.textContent=e.message}}
+ await post('fin',{producto:1,ok:R.filter(r=>r.ok).map(r=>r.id),errores:mal});est('<span class="ok">Listo: '+R.filter(r=>r.ok).length+' guardadas.</span>'+(mal?' <span class="err">'+mal+' con error.</span>':''))}
 </script></body></html>`;
 };
 

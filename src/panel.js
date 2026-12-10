@@ -21,9 +21,11 @@ export const PERMISOS = {
   tn_stock: { grupo: 'tn', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn/stock', extra: 'tienda' },
   tn_precio: { grupo: 'tn', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tn/precios', extra: 'tienda' },
   tn_nombre: { grupo: 'tn', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tn/titulos', extra: 'tienda' },
+  tn_fotos: { grupo: 'tn', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar, subir fotos y elegir la foto de cada variante. Muchos productos: una foto a cada uno.', listo: true, pagina: '/x/tn/fotos', extra: 'tnFotos' },
   tnm_stock: { grupo: 'tnm', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tnm/stock', extra: 'tienda' },
   tnm_precio: { grupo: 'tnm', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tnm/precios', extra: 'tienda' },
   tnm_nombre: { grupo: 'tnm', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tnm/titulos', extra: 'tienda' },
+  tnm_fotos: { grupo: 'tnm', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar, subir fotos y elegir la foto de cada variante. Muchos productos: una foto a cada uno.', listo: true, pagina: '/x/tnm/fotos', extra: 'tnFotos' },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 
