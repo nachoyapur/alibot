@@ -27,6 +27,17 @@ export const PERMISOS = {
   tnm_nombre: { grupo: 'tnm', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tnm/titulos', extra: 'tienda' },
   tnm_fotos: { grupo: 'tnm', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar y subir fotos. Muchos productos: una foto a cada uno. Por diseño: subís la carpeta y cada foto va a los productos con ese diseño.', listo: true, pagina: '/x/tnm/fotos', extra: 'tnFotos' },
 };
+// Ruidito al terminar una acción (pedido de Tobias, 10/12/2026). Se agrega a todas las páginas de herramientas:
+// mira los textos nuevos que aparecen y suena "ding" si dicen que terminó bien, o un tono grave si hubo error.
+const RUIDITO = `<script>(()=>{let ctx,ult=0;const tono=(fs,d)=>{try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();let t=ctx.currentTime;
+for(const f of fs){const o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.25,t+.02);
+g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+d);t+=d*.6}}catch(e){}};
+const ok=/(^|\\s)(Listo|Guardad[oa]s?|Orden guardado|Borrada|Subidas|Aplicad[oa]|Publicada|✓)/i,mal=/(^|\\s)(Error|con error|no válid|No encontré|No tenés permiso)/i;
+addEventListener('pointerdown',()=>{try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){}},{once:true});
+new MutationObserver(ms=>{let txt='';for(const m of ms){for(const n of m.addedNodes)txt+=' '+(n.textContent||'');if(m.type==='characterData')txt+=' '+m.target.textContent}
+const ahora=Date.now();if(ahora-ult<1500||!txt.trim())return;if(/Guardando|Subiendo|Buscando|Cargando|Leyendo|Trabajando|Aplicando|Borrando/i.test(txt)&&!ok.test(txt))return;
+if(mal.test(txt)){ult=ahora;tono([330,220],.28)}else if(ok.test(txt)){ult=ahora;tono([880,1320],.22)}}).observe(document.documentElement,{childList:true,subtree:true,characterData:true})})()</script>`;
+const conRuidito = s => String(s).includes('</body>') ? String(s).replace(/<\/body>(?![\s\S]*<\/body>)/, RUIDITO + '</body>') : String(s);
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 
 const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
@@ -152,7 +163,9 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
           await registrar(env, req, u, accion, detalle, antes, despues);
           if (aviso) await avisar(env, req, u, `🛠 <b>${esc(v.nombre)}</b>\n${aviso}`);
         };
-        return extra[v.extra](req, env, url, log);
+        const rx = await extra[v.extra](req, env, url, log);
+        if (!/text\/html/.test(rx.headers.get('content-type') || '')) return rx;
+        return new Response(conRuidito(await rx.text()), { status: rx.status, headers: rx.headers });
       }
 
       // ---- Páginas existentes del bot, a través del panel
@@ -169,7 +182,7 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
         const r = await interno(new Request(iu.toString(), { method: req.method, headers: h, body: cuerpo }));
         const tipo = r.headers.get('content-type') || '';
         let out = r.body, txt = null;
-        if (/text|json|javascript|csv/.test(tipo)) { txt = (await r.text()).split(clave).join(''); out = txt; }
+        if (/text|json|javascript|csv/.test(tipo)) { txt = (await r.text()).split(clave).join(''); out = /html/.test(tipo) ? conRuidito(txt) : txt; }
         if (cuerpo) {
           const sin = s => String(s || '').split(clave).join('');
           iu.searchParams.delete('key');
@@ -227,4 +240,4 @@ function editar(x){document.getElementById('ed').innerHTML='<div class="card"><h
 async function guardar(){const r=await api('/api/usuarios',{nombre:document.getElementById('en').value,email:document.getElementById('ee').value,permisos:Object.keys(yo.catalogo),activo:document.getElementById('ea').checked});if(r.error)alert(r.error);else usuarios()}
 async function historial(){const r=await api('/api/log');M().innerHTML='<div class="card"><h2>Historial de cambios</h2><table><tr><th>Cuándo</th><th>Quién</th><th>Desde</th><th>Qué</th></tr>'+r.log.map(x=>'<tr><td>'+new Date(x.ts).toLocaleString('es-AR')+'</td><td>'+esc(x.email)+'</td><td>IP '+esc(x.ip)+'<br><span class="g">'+esc([x.ciudad,x.pais].filter(Boolean).join(', '))+'<br>'+esc(String(x.navegador).slice(0,70))+'</span></td><td><b>'+esc((yo.catalogo[x.accion]||{}).nombre||x.accion)+'</b><br>'+esc(x.detalle)+'</td></tr>').join('')+'</table></div>'}
 ini();
-</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div></body></html>`;
+</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div>${RUIDITO}</body></html>`;
