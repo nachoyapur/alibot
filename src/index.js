@@ -81,6 +81,7 @@ import { makeMensajes } from './mensajes.js';
 import { makeSalud } from './salud.js';
 import { makeStockLote } from './stock_lote.js';
 import { makePanel } from './panel.js';
+import { pagina as bismPagina } from './bism_prueba.js';
 import { makePanelExtra } from './panel_extra.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 
@@ -133,6 +134,8 @@ export default {
         const r = await fetch('https://http2.mlstatic.com/' + f, { cf: { cacheTtl: 86400 } });
         return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'image/jpeg', 'Cache-Control': 'public, max-age=86400' } });
       }
+      // Página para elegir el audio del Bismillah (pública, sin datos).
+      if (path === '/bismillah/prueba') return new Response(bismPagina(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       // Imágenes de los mails de Perfit (src/imagenes.js, 27/11/2026).
       if (path.startsWith('/img/')) return imagenes.handle(req, env, url);
 
