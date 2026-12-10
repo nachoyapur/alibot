@@ -165,6 +165,6 @@ async function cargar(){
 async function marcar(id,v){if(v)cerrar();await fetch('/deposito/panel/hecho?k='+encodeURIComponent(K)+'&id='+id+'&v='+v,{method:'POST'});nuevosIds.delete(id);cargar()}
 cargar();setInterval(cargar,60000);
 </script><script>function bismillah(){document.getElementById('bism').style.display='flex';try{const s=speechSynthesis;s.cancel();
-const vs=s.getVoices(),ar=vs.find(v=>/^ar/i.test(v.lang));const u=new SpeechSynthesisUtterance(ar?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ':'Bismillah ir Rahman ir Rahim');
-if(ar){u.voice=ar;u.lang=ar.lang}else u.lang='en-US';u.rate=.8;s.speak(u)}catch(e){}}try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div></body></html>
+const vs=s.getVoices(),ars=vs.filter(v=>/^ar/i.test(v.lang)),ar=ars.find(v=>/majed|maged|tarik|hamed|naayf|male/i.test(v.name))||ars[0];const u=new SpeechSynthesisUtterance(ar?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ':'Bismillaaah, ir Rahmaaan, ir Raheeem');
+if(ar){u.voice=ar;u.lang=ar.lang}else u.lang='en-US';u.rate=.55;u.pitch=.55;s.speak(u)}catch(e){}}try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div></body></html>
 `;
