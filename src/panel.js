@@ -10,20 +10,18 @@
 // en su dominio, les pone la clave por dentro (el usuario nunca la ve) y deja pasar SOLO las rutas de "rutas".
 // clave: 'hermano' usa HERMANO_KEY (ya limitada a estas páginas); 'admin' usa ADMIN_KEY.
 export const PERMISOS = {
-  ml_stock: { nombre: 'Stock ML en lote', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
-  ml_precios: { nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
-  ml_relampagos: { nombre: 'Ofertas relámpago', desc: 'Ver y cargar las ofertas relámpago propias.', listo: true, pagina: '/promos/relampagos', rutas: ['/promos/relampagos'], clave: 'hermano' },
-  ml_publicaciones: { nombre: 'Pausar, activar y tipo de publicación', desc: 'Pausar, activar, pasar a Clásica o Premium, sacar cuotas.', listo: true, pagina: '/publicaciones/acciones', rutas: ['/publicaciones/acciones'], clave: 'hermano' },
-  ml_duplicar: { nombre: 'Duplicar publicaciones ML', desc: 'Crear una publicación nueva copiando otra, con una variante y sus fotos.', listo: true, pagina: '/publicaciones/nueva', rutas: ['/publicaciones/nueva'], clave: 'hermano' },
-  ml_variantes: { nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
-  ml_dejar: { nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
-  ml_publicidad: { nombre: 'Campañas de Mercado Ads', desc: 'Ver y manejar las campañas de publicidad.', listo: true, pagina: '/publicidad/campanas', rutas: ['/publicidad/campanas'], clave: 'hermano' },
-  ml_exportar: { nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
-  ml_imagenes: { nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
-  tn_precios: { nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
-  tn_titulos: { nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
-  tn_stock: { nombre: 'Stock Tiendanube minorista', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn-stock', extra: 'tnStock' },
-  tnm: { nombre: 'Tiendanube mayorista', desc: 'Buscar productos y cambiar stock, precio y precio promocional de la mayorista.', listo: true, pagina: '/x/tnm', extra: 'tnMayo' },
+  ml_stock: { grupo: 'ml', nombre: 'Stock ML en lote', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
+  ml_precios: { grupo: 'ml', nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
+  ml_publicaciones: { grupo: 'ml', nombre: 'Pausar, activar y tipo de publicación', desc: 'Pausar, activar, pasar a Clásica o Premium, sacar cuotas.', listo: true, pagina: '/publicaciones/acciones', rutas: ['/publicaciones/acciones'], clave: 'hermano' },
+  ml_duplicar: { grupo: 'ml', nombre: 'Duplicar publicaciones ML', desc: 'Crear una publicación nueva copiando otra, con una variante y sus fotos.', listo: true, pagina: '/publicaciones/nueva', rutas: ['/publicaciones/nueva'], clave: 'hermano' },
+  ml_variantes: { grupo: 'ml', nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
+  ml_dejar: { grupo: 'ml', nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
+  ml_exportar: { grupo: 'ml', nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
+  ml_imagenes: { grupo: 'ml', nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
+  tn_precios: { grupo: 'tn', nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
+  tn_titulos: { grupo: 'tn', nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
+  tn_stock: { grupo: 'tn', nombre: 'Stock Tiendanube minorista', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn-stock', extra: 'tnStock' },
+  tnm: { grupo: 'tnm', nombre: 'Tiendanube mayorista', desc: 'Buscar productos y cambiar stock, precio y precio promocional de la mayorista.', listo: true, pagina: '/x/tnm', extra: 'tnMayo' },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 
@@ -68,7 +66,7 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
     if (!email) return null;
     if (dueno(env).includes(email)) return { email, nombre: 'Dueño', permisos: Object.keys(PERMISOS), dueno: true };
     const u = await env.DB.prepare('SELECT * FROM panel_usuarios WHERE email = ? AND activo = 1').bind(email).first();
-    return u ? { email, nombre: u.nombre || email, permisos: JSON.parse(u.permisos || '[]'), dueno: false } : null;
+    return u ? { email, nombre: u.nombre || email, permisos: JSON.parse(u.permisos || '[]').filter(k => PERMISOS[k]), dueno: false } : null;
   }
 
   async function registrar(env, req, u, accion, detalle, antes, despues) {
@@ -207,11 +205,11 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;',
 const api=(p,b)=>fetch(p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
 let yo=null,lote=null;const M=()=>document.getElementById('m');
 async function ini(){yo=await api('/api/yo');document.getElementById('yo').textContent=yo.nombre+' · '+yo.email;
- const t=[['inicio','Herramientas']];if(yo.dueno)t.push(['usuarios','Usuarios'],['historial','Historial']);
- document.getElementById('nav').innerHTML=t.map(x=>'<button data-t="'+x[0]+'" onclick="ir(this.dataset.t)">'+x[1]+'</button>').join('');ir('inicio')}
-function ir(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.body.classList.remove('full');({inicio,stock,usuarios,historial})[t]()}
-function abrir(k){const v=yo.catalogo[k];if(v.propio==='stock'){stock();return}document.body.classList.add('full');M().innerHTML='<div class="barra"><button class="b" onclick="ir(\\'inicio\\')">‹ Herramientas</button><b>'+esc(v.nombre)+'</b><a href="'+v.pagina+'" target="_blank">Abrir en otra pestaña ↗</a></div><iframe src="'+v.pagina+'"></iframe>'}
-function inicio(){const L=Object.entries(yo.catalogo).filter(([k])=>yo.permisos.includes(k));M().innerHTML='<div class="card"><h2>Herramientas</h2><div class="sec">'+L.map(([k,v])=>v.listo?'<div class="t" onclick="abrir(\\''+k+'\\')"><b>'+esc(v.nombre)+'</b><br><span class="g">'+esc(v.desc)+'</span></div>':'<div class="no"><b>'+esc(v.nombre)+'</b><br><span class="g">Próximamente</span></div>').join('')+'</div><p class="g">Todo lo que se cambia desde acá queda registrado con tu mail y tu IP.</p></div>'}
+ const G=[['ml','Mercado Libre'],['tn','Tiendanube minorista'],['tnm','Tiendanube mayorista']];const t=G.filter(g=>Object.entries(yo.catalogo).some(([k,v])=>v.grupo===g[0]&&yo.permisos.includes(k)));if(yo.dueno)t.push(['usuarios','Usuarios'],['historial','Historial']);
+ document.getElementById('nav').innerHTML=t.map(x=>'<button data-t="'+x[0]+'" onclick="ir(this.dataset.t)">'+x[1]+'</button>').join('');ir(t.length?t[0][0]:'nada')}
+function ir(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.body.classList.remove('full');if(['ml','tn','tnm'].includes(t)){grupo=t;inicio()}else if(t==='nada')M().innerHTML='<div class="card">Todavía no tenés herramientas habilitadas.</div>';else({stock,usuarios,historial})[t]()}let grupo='ml';
+function abrir(k){const v=yo.catalogo[k];if(v.propio==='stock'){stock();return}document.body.classList.add('full');M().innerHTML='<div class="barra"><button class="b" onclick="ir(\\''+v.grupo+'\\')">‹ Volver</button><b>'+esc(v.nombre)+'</b><a href="'+v.pagina+'" target="_blank">Abrir en otra pestaña ↗</a></div><iframe src="'+v.pagina+'"></iframe>'}
+function inicio(){const L=Object.entries(yo.catalogo).filter(([k,v])=>v.grupo===grupo&&yo.permisos.includes(k));M().innerHTML='<div class="card"><h2>'+({ml:'Mercado Libre',tn:'Tiendanube minorista',tnm:'Tiendanube mayorista'})[grupo]+'</h2><div class="sec">'+L.map(([k,v])=>v.listo?'<div class="t" onclick="abrir(\\''+k+'\\')"><b>'+esc(v.nombre)+'</b><br><span class="g">'+esc(v.desc)+'</span></div>':'<div class="no"><b>'+esc(v.nombre)+'</b><br><span class="g">Próximamente</span></div>').join('')+'</div><p class="g">Todo lo que se cambia desde acá queda registrado con tu mail y tu IP.</p></div>'}
 function stock(){M().innerHTML='<div class="card"><h2>Stock de Mercado Libre en lote</h2><p class="g">Una línea por publicación o variante: <code>MLA123456;id_variante;stock</code>. Sin variantes: <code>MLA123456;;stock</code>. Primero se simula (no cambia nada), después se aplica, y se puede deshacer.</p><textarea id="l"></textarea><br><button class="b" onclick="sim()">1. Simular</button><button class="b p" id="ba" onclick="apl()" disabled>2. Aplicar</button><button class="b" id="bd" onclick="des()" disabled>Deshacer</button><p id="est"></p><div id="t"></div></div>'}
 const tabla=f=>document.getElementById('t').innerHTML='<table><tr><th>Publicación</th><th>Antes</th><th>Después</th><th>Estado</th></tr>'+f.map(x=>'<tr><td>'+esc(x.titulo)+'<br><span class="g">'+esc(x.item)+(x.var?' v'+esc(x.var):'')+'</span></td><td>'+(x.antes??'')+'</td><td><b>'+x.despues+'</b></td><td class="'+(x.estado==='error'||x.detalle?'err':x.estado==='aplicada'?'ok':'')+'">'+esc(x.estado)+(x.detalle?' · '+esc(x.detalle):'')+'</td></tr>').join('')+'</table>';
 const est=t=>document.getElementById('est').textContent=t;
