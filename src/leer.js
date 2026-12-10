@@ -8,6 +8,26 @@
 // Bloquea rutas de credenciales (oauth, tokens).
 
 const PROHIBIDO = /oauth|token|secret|password|auth/i;
+// Rutas que acepta la clave del equipo: /products, /products/123, /products/123/variants, /products/123/images (con ?parámetros).
+const SOLO_PRODUCTOS = /^\/products(\/\d+(\/(variants|images)(\/\d+)?)?)?(\?[^#]*)?$/;
+// Rutas de Mercado Libre que acepta la clave del equipo (10/12/2026): publicaciones, descripciones, el listado de
+// publicaciones de la cuenta y categorías. Nada de ventas, mensajes, preguntas, facturación ni publicidad.
+const ML_EQUIPO = [
+  /^\/items\/MLA\d+(\/description)?(\?[^#]*)?$/,
+  /^\/items(\/bulk)?\?ids=[A-Z0-9,]+(&[^#]*)?$/,
+  /^\/users\/277039120\/items\/search(\?[^#]*)?$/,
+  /^\/categories\/MLA\d+(\?[^#]*)?$/,
+];
+// Al equipo no le mostramos costos.
+function sinCostos(x) {
+  if (Array.isArray(x)) return x.map(sinCostos);
+  if (x && typeof x === 'object') {
+    const o = {};
+    for (const [k, v] of Object.entries(x)) if (k !== 'cost') o[k] = sinCostos(v);
+    return o;
+  }
+  return x;
+}
 
 export function makeLeer(d) {
   const { mlGet, adsFetch, tnFetch } = d;
@@ -15,12 +35,35 @@ export function makeLeer(d) {
   const resp = (obj, status = 200) => new Response(limpio(JSON.stringify(obj)), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
   async function handle(req, env, url) {
-    const clave = req.headers.get('x-clave') || '';
-    if (!env.LECTURA_KEY || clave !== env.LECTURA_KEY) return resp({ error: 'no autorizado' }, 401);
+    const clave = (req.headers.get('x-clave') || '').trim();
+    const esAdmin = !!env.LECTURA_KEY && clave === String(env.LECTURA_KEY).trim();
+    // Clave del equipo (secreto LECTURA_KEY_EQUIPO, 10/12/2026): solo GET de productos en /leer/tn y /leer/mayo,
+    // y de publicaciones de ML en /leer/ml (rutas de ML_EQUIPO).
+    // Se revoca sola con "npx wrangler secret delete LECTURA_KEY_EQUIPO", sin tocar LECTURA_KEY.
+    const esEquipo = !esAdmin && !!env.LECTURA_KEY_EQUIPO && clave === String(env.LECTURA_KEY_EQUIPO).trim();
+    if (!esAdmin && !esEquipo) return resp({ error: 'no autorizado' }, 401);
     if (req.method !== 'GET') return resp({ error: 'solo lectura' }, 405);
     const path = url.searchParams.get('path') || '';
     if (!path.startsWith('/') || PROHIBIDO.test(path.split('?')[0])) return resp({ error: 'ruta no permitida' }, 400);
+    if (esEquipo) {
+      if (url.pathname === '/leer/ml') {
+        if (!ML_EQUIPO.some(r => r.test(path))) return resp({ error: 'esta clave solo puede leer publicaciones de Mercado Libre: /items/MLA..., /items/MLA.../description, /items/bulk?ids=..., /users/277039120/items/search y /categories/MLA...' }, 403);
+      } else if (url.pathname !== '/leer/tn' && url.pathname !== '/leer/mayo') return resp({ error: 'esta clave solo sirve para /leer/ml, /leer/tn y /leer/mayo' }, 403);
+      else if (!SOLO_PRODUCTOS.test(path)) return resp({ error: 'esta clave solo puede leer /products' }, 403);
+    }
     try {
+      if (esEquipo) {
+        let datos;
+        if (url.pathname === '/leer/ml') datos = await mlGet(env, path);
+        else if (url.pathname === '/leer/tn') datos = await tnFetch(env, 'GET', path);
+        else {
+          if (!env.MAYO) return resp({ error: 'falta el service binding MAYO' }, 500);
+          const r = await env.MAYO.fetch('https://bot-mayorista/leer/tn?path=' + encodeURIComponent(path), { headers: { 'x-clave': String(env.LECTURA_KEY).trim() } });
+          datos = await r.json().catch(() => ({ error: 'respuesta inválida' }));
+          if (!r.ok) return resp(datos, r.status);
+        }
+        return resp(sinCostos(datos));
+      }
       if (url.pathname === '/leer/ml') return resp(await mlGet(env, path));
       if (url.pathname === '/leer/ads') {
         const t = await adsFetch(env, 'GET', path, null, url.searchParams.get('v') || '2');
