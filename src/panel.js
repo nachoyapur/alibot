@@ -17,8 +17,7 @@ export const PERMISOS = {
   ml_variantes: { grupo: 'ml', nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
   ml_dejar: { grupo: 'ml', nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
   ml_exportar: { grupo: 'ml', nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
-  ml_imagenes: { grupo: 'ml', nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
-  ml_fotos_lote: { grupo: 'ml', nombre: 'Fotos en lote', desc: 'Subir una foto (por ejemplo la de contexto) a muchas publicaciones de una vez.', listo: true, pagina: '/x/ml-fotos-lote', extra: 'mlFotos' },
+  ml_imagenes: { grupo: 'ml', nombre: 'Fotos ML', desc: 'Una publicación: ver, ordenar, sacar y subir fotos. Muchas publicaciones: subir una foto (por ejemplo la de contexto) a cada una de una vez.', listo: true, pagina: '/x/ml-fotos', extras: ['/x/ml-fotos-lote'], extra: 'mlFotos' },
   tn_stock: { grupo: 'tn', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn/stock', extra: 'tienda' },
   tn_precio: { grupo: 'tn', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tn/precios', extra: 'tienda' },
   tn_nombre: { grupo: 'tn', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tn/titulos', extra: 'tienda' },
@@ -142,7 +141,7 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
         return json({ usuarios: (r.results || []).map(x => ({ ...x, permisos: JSON.parse(x.permisos || '[]') })), duenos: dueno(env) });
       }
       // ---- Herramientas nuevas del panel (src/panel_extra.js)
-      const nueva = Object.entries(PERMISOS).find(([, v]) => v.extra && enRuta(p, v.pagina));
+      const nueva = Object.entries(PERMISOS).find(([, v]) => v.extra && [v.pagina, ...(v.extras || [])].some(r => enRuta(p, r)));
       if (nueva) {
         const [k, v] = nueva;
         if (!puede(k)) return new Response('No tenés permiso para esta herramienta.', { status: 403 });
