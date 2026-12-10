@@ -17,15 +17,15 @@ export const PERMISOS = {
   ml_variantes: { grupo: 'ml', nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
   ml_dejar: { grupo: 'ml', nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
   ml_exportar: { grupo: 'ml', nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
-  ml_imagenes: { grupo: 'ml', nombre: 'Fotos ML', desc: 'Una publicación: ver, ordenar, sacar y subir fotos. Muchas publicaciones: subir una foto (por ejemplo la de contexto) a cada una de una vez.', listo: true, pagina: '/x/ml-fotos', extras: ['/x/ml-fotos-lote'], extra: 'mlFotos' },
+  ml_imagenes: { grupo: 'ml', nombre: 'Fotos ML', desc: 'Una publicación: ver, ordenar y subir fotos. Muchas publicaciones: una foto a cada una. Por diseño: subís la carpeta y cada foto va a las variantes con ese diseño.', listo: true, pagina: '/x/ml-fotos', extras: ['/x/ml-fotos-lote', '/x/ml-fotos-diseno'], extra: 'mlFotos' },
   tn_stock: { grupo: 'tn', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn/stock', extra: 'tienda' },
   tn_precio: { grupo: 'tn', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tn/precios', extra: 'tienda' },
   tn_nombre: { grupo: 'tn', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tn/titulos', extra: 'tienda' },
-  tn_fotos: { grupo: 'tn', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar, subir fotos y elegir la foto de cada variante. Muchos productos: una foto a cada uno.', listo: true, pagina: '/x/tn/fotos', extra: 'tnFotos' },
+  tn_fotos: { grupo: 'tn', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar y subir fotos. Muchos productos: una foto a cada uno. Por diseño: subís la carpeta y cada foto va a los productos con ese diseño.', listo: true, pagina: '/x/tn/fotos', extra: 'tnFotos' },
   tnm_stock: { grupo: 'tnm', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tnm/stock', extra: 'tienda' },
   tnm_precio: { grupo: 'tnm', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tnm/precios', extra: 'tienda' },
   tnm_nombre: { grupo: 'tnm', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tnm/titulos', extra: 'tienda' },
-  tnm_fotos: { grupo: 'tnm', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar, subir fotos y elegir la foto de cada variante. Muchos productos: una foto a cada uno.', listo: true, pagina: '/x/tnm/fotos', extra: 'tnFotos' },
+  tnm_fotos: { grupo: 'tnm', nombre: 'Fotos', desc: 'Un producto: ver, ordenar, borrar y subir fotos. Muchos productos: una foto a cada uno. Por diseño: subís la carpeta y cada foto va a los productos con ese diseño.', listo: true, pagina: '/x/tnm/fotos', extra: 'tnFotos' },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 

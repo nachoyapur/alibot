@@ -8,6 +8,23 @@ const html = h => new Response(h, { headers: { 'Content-Type': 'text/html; chars
 const txt = e => String((e && e.message) || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 300);
 const tnNom = v => (v == null ? '' : typeof v === 'string' ? v : v.es || Object.values(v)[0] || '');
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+// Fotos por diseño (10/12/2026): el nombre del archivo es el nombre del diseño. Se compara sin mayúsculas, acentos,
+// signos ni extensión. "exacto" = igual al nombre de la variante; "parecido" = el nombre del archivo aparece entero
+// dentro del de la variante (o del título, para publicaciones sin variantes). Siempre gana el archivo más largo.
+const normD = s => ' ' + String(s || '').replace(/\.[a-z0-9]{2,5}$/i, '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+function emparejar(nombres, objetivos) {
+  // objetivos: [{ ..., nombre, conVariante }] ; devuelve [{ ...objetivo, archivo, tipo }]
+  const F = nombres.map(n => ({ n, k: normD(n) })).filter(f => f.k.trim()).sort((a, b) => b.k.length - a.k.length);
+  const out = [];
+  for (const o of objetivos) {
+    const k = normD(o.nombre);
+    let f = F.find(f => f.k === k), tipo = 'exacto';
+    if (!f) { f = F.find(f => k.includes(f.k)); tipo = o.conVariante ? 'parecido' : 'título'; }
+    if (f) out.push({ ...o, archivo: f.n, tipo });
+  }
+  return out;
+}
 const normId = s => { const m = String(s || '').toUpperCase().match(/MLA-?(\d{6,})/); return m ? 'MLA' + m[1] : ''; };
 
 export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
@@ -146,9 +163,29 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
 
   async function mlFotos(req, env, url, log) {
     // "Fotos en lote" usa las mismas funciones bajo /x/ml-fotos-lote/... (tiene su propio permiso).
-    const lote = url.pathname.startsWith('/x/ml-fotos-lote');
-    const p = lote ? url.pathname.replace('/x/ml-fotos-lote', '/x/ml-fotos') : url.pathname;
-    if (p === '/x/ml-fotos') return html(lote ? PAG_LOTE : PAG_FOTOS);
+    const lote = url.pathname.startsWith('/x/ml-fotos-lote'), diseno = url.pathname.startsWith('/x/ml-fotos-diseno');
+    const p = lote ? url.pathname.replace('/x/ml-fotos-lote', '/x/ml-fotos') : diseno ? url.pathname.replace('/x/ml-fotos-diseno', '/x/ml-fotos') : url.pathname;
+    if (p === '/x/ml-fotos') return html(lote ? PAG_LOTE : diseno ? pagDiseno('ml') : PAG_FOTOS);
+    if (p === '/x/ml-fotos/plan' && req.method === 'POST') {
+      // body: { ids: [MLA...], nombres: [archivos], sinVar: bool } -> qué foto va a qué publicación/variante
+      const b = await req.json().catch(() => ({}));
+      const ids = [...new Set((b.ids || []).map(normId).filter(Boolean))].slice(0, 300);
+      if (!ids.length) return json({ error: 'Pegá al menos una publicación (MLA).' }, 400);
+      const obj = [], errores = [];
+      for (let i = 0; i < ids.length; i += 10) {
+        await Promise.all(ids.slice(i, i + 10).map(async id => {
+          try {
+            const it = await leerItem(env, id);
+            if ((it.variations || []).length) for (const v of it.variations) obj.push({ id, variante: v.id, nombre: varNom(v), titulo: it.title, estado: it.status, conVariante: true });
+            else if (b.sinVar) obj.push({ id, variante: '', nombre: it.title, titulo: it.title, estado: it.status, conVariante: false });
+          } catch (e) { errores.push(id + ': ' + txt(e)); }
+        }));
+      }
+      const filas = emparejar(b.nombres || [], obj);
+      const usados = new Set(filas.map(f => f.archivo));
+      return json({ filas, sinFoto: obj.filter(o => !filas.some(f => f.id === o.id && f.variante === o.variante)).map(o => ({ id: o.id, variante: o.variante, nombre: o.nombre })),
+        sinUsar: (b.nombres || []).filter(n => !usados.has(n)), errores });
+    }
     if (p === '/x/ml-fotos/ver') {
       const id = normId(url.searchParams.get('id'));
       if (!id) return json({ error: 'Poné un MLA válido (por ejemplo MLA1134761331 o el link de la publicación).' }, 400);
@@ -221,8 +258,28 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     const [, , td, , accion] = url.pathname.split('/');   // /x/<td>/fotos[/accion]
     if (!TIENDAS[td]) return json({ error: 'no existe' }, 404);
     const lote = url.searchParams.get('lote') === '1';
-    if (!accion) return html(pagTnFotos(td, lote));
+    if (!accion) return url.searchParams.get('diseno') === '1' ? html(pagDiseno(td)) : html(pagTnFotos(td, lote));
     const C = tnCall(env, td), T = td === 'tn' ? minorista(env) : mayorista(env);
+    if (accion === 'plan' && req.method === 'POST') {
+      const b = await req.json().catch(() => ({}));
+      const ids = [...new Set((b.ids || []).map(x => String(x).replace(/\D/g, '')).filter(x => x.length >= 5))].slice(0, 300);
+      if (!ids.length) return json({ error: 'Pegá al menos un id de producto.' }, 400);
+      const obj = [], errores = [];
+      for (let i = 0; i < ids.length; i += 5) {
+        await Promise.all(ids.slice(i, i + 5).map(async id => {
+          try {
+            const pr = await C('GET', `/products/${Number(id)}?fields=id,name,variants`);
+            const vs = (pr.variants || []).filter(v => (v.values || []).length);
+            if (vs.length) for (const v of vs) obj.push({ id, variante: v.id, nombre: (v.values || []).map(tnNom).join(' / '), titulo: tnNom(pr.name), conVariante: true });
+            else if (b.sinVar) obj.push({ id, variante: '', nombre: tnNom(pr.name), titulo: tnNom(pr.name), conVariante: false });
+          } catch (e) { errores.push(id + ': ' + txt(e)); }
+        }));
+      }
+      const filas = emparejar(b.nombres || [], obj);
+      const usados = new Set(filas.map(f => f.archivo));
+      return json({ filas, sinFoto: obj.filter(o => !filas.some(f => f.id === o.id && f.variante === o.variante)).map(o => ({ id: o.id, variante: o.variante, nombre: o.nombre })),
+        sinUsar: (b.nombres || []).filter(n => !usados.has(n)), errores });
+    }
     const leerP = async pid => { const p = await C('GET', `/products/${Number(pid)}?fields=id,name,images,variants`); if (!p || !p.id) throw new Error('No encontré el producto ' + pid); return p; };
     try {
       if (accion === 'buscar') return json(await T.buscar((url.searchParams.get('q') || '').trim()));
@@ -240,6 +297,8 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
         if (b.pos) cuerpo.position = Math.max(1, Number(b.pos) || 1);
         await C('POST', `/products/${pid}/images`, cuerpo);
         const p = vistaProd(await leerP(pid));
+        const viejas = new Set((antes.images || []).map(i => i.id));
+        p.nueva = (p.fotos.find(f => !viejas.has(f.id)) || {}).id || null;
         await log(td + '_fotos', `Foto nueva en ${TIENDAS[td]}: ${p.nombre} (producto ${pid})${b.pos ? ', posición ' + b.pos : ''}`, (antes.images || []).length + ' fotos', p.fotos.length + ' fotos', b.silencio ? null : `• ${esc(p.nombre)}: foto nueva${b.pos ? ' en la posición ' + b.pos : ''}`);
         return json(p);
       }
@@ -322,7 +381,7 @@ const pagTnFotos = (td, lote) => {
 .fotos{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.f{width:130px;border:1px solid #e5e7eb;border-radius:10px;padding:6px;text-align:center;background:#fafbfc}.f img{width:118px;height:118px;object-fit:contain;background:#fff;border-radius:6px}.f button{padding:2px 8px;font-size:13px;margin:2px}
 .drop{border:2px dashed #cbd0d8;border-radius:10px;padding:14px;text-align:center;color:#6b7280;cursor:pointer;margin:10px 0}.drop.on{border-color:#1a73e8;background:#f3f7ff}select{font:inherit;padding:6px;border-radius:7px}td img{width:54px;height:54px;object-fit:contain}
 textarea{width:100%;height:110px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}.prod{cursor:pointer;color:#1a73e8}</style>
-<div class="tabs"><a href="/x/${td}/fotos"${lote ? '' : ' class="on"'}>Un producto</a><a href="/x/${td}/fotos?lote=1"${lote ? ' class="on"' : ''}>Muchos productos</a></div>`;
+<div class="tabs"><a href="/x/${td}/fotos"${lote ? '' : ' class="on"'}>Un producto</a><a href="/x/${td}/fotos?lote=1"${lote ? ' class="on"' : ''}>Muchos productos</a><a href="/x/${td}/fotos?diseno=1">Por diseño</a></div>`;
   const comun = `const B='/x/${td}/fotos';const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const est=t=>document.getElementById('est').innerHTML=t;const post=(a,b)=>fetch(B+'/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
 const b64=f=>new Promise((ok,mal)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=mal;r.readAsDataURL(f)});`;
@@ -370,9 +429,66 @@ async function correr(){const pos=document.getElementById('pos').value;const tod
 </script></body></html>`;
 };
 
+// Fotos por diseño: se sube una carpeta, cada archivo se llama como el diseño, y cada foto va a las variantes con ese
+// nombre en las publicaciones (ML) o productos (Tiendanube) de la lista. ML: la foto se sube una vez y se usa en todas.
+const pagDiseno = td => {
+  const ml = td === 'ml';
+  const tienda = ml ? 'Mercado Libre' : td === 'tn' ? 'Tiendanube minorista' : 'Tiendanube mayorista';
+  const tabs = ml
+    ? '<a href="/x/ml-fotos">Una publicación</a><a href="/x/ml-fotos-lote">Muchas publicaciones</a><a href="/x/ml-fotos-diseno" class="on">Por diseño</a>'
+    : `<a href="/x/${td}/fotos">Un producto</a><a href="/x/${td}/fotos?lote=1">Muchos productos</a><a href="/x/${td}/fotos?diseno=1" class="on">Por diseño</a>`;
+  const B = ml ? '/x/ml-fotos-diseno' : `/x/${td}/fotos`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos por diseño</title>${ESTILO}
+<style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}
+.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:16px;text-align:center;color:#6b7280;margin:10px 0}.drop.on{border-color:#1a73e8;background:#f3f7ff}
+textarea{width:100%;height:110px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}select{font:inherit;padding:7px;border-radius:7px}
+td img{width:54px;height:54px;object-fit:contain;background:#fafbfc;border-radius:6px}.tipo{font-size:12px;padding:1px 6px;border-radius:5px;background:#eef2ff}.tipo.p{background:#fff3cd}</style></head><body>
+<div class="tabs">${tabs}</div>
+<p class="g">${tienda}. Cada foto se llama como el diseño (por ejemplo <code>Gold Trees.jpg</code>) y va a las variantes que se llaman igual.</p>
+<p class="g"><b>1.</b> Pegá ${ml ? 'las publicaciones (MLA), una por línea' : 'los productos (id de producto), uno por línea'}. Así la foto va solo a esos productos y no a otros que tengan el mismo diseño.</p>
+<textarea id="l" placeholder="${ml ? 'MLA1997685444&#10;MLA1471780365' : '123456789&#10;987654321'}"></textarea>
+<label><input type="checkbox" id="sinvar" checked> ${ml ? 'Publicaciones' : 'Productos'} sin variantes: buscar el diseño en el título</label>
+<p class="g"><b>2.</b> Elegí la carpeta con las fotos (o arrastrala acá).</p>
+<div class="drop" id="dr"><button onclick="document.getElementById('dir').click()">Elegir carpeta</button> <button onclick="document.getElementById('fs').click()">Elegir fotos</button><br><span id="nf" class="g">o arrastrá la carpeta acá</span></div>
+<input type="file" id="dir" webkitdirectory multiple hidden><input type="file" id="fs" accept="image/*" multiple hidden>
+<p class="g"><b>3.</b> Dónde va: ${ml ? '<select id="modo"><option value="insertar">Agregar en la posición</option><option value="reemplazar">Reemplazar la foto de la posición</option><option value="final">Agregar al final</option></select> ' : 'en la posición '}<input type="number" id="pos" value="2" min="1" max="12" style="width:70px"> <span class="g">(1 = la principal)</span>
+${ml ? '' : '<br><label><input type="checkbox" id="asig"> Además ponerla como foto de la variante (en Tiendanube cada variante muestra UNA foto: reemplaza la que tiene)</label>'}</p>
+<p><button onclick="revisar()">Revisar</button> <button class="p" id="go" onclick="correr()" disabled>Subir y guardar</button> <span id="est"></span></p><div id="t"></div>
+<script>
+const B='${B}',ML=${ml};const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const est=t=>document.getElementById('est').innerHTML=t;const post=(a,b)=>fetch(B+'/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+const b64=f=>new Promise((ok,mal)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=mal;r.readAsDataURL(f)});
+let F=new Map(),PL=null;const esImg=f=>/\\.(jpe?g|png|webp)$/i.test(f.name);
+function sumar(fs){for(const f of fs)if(esImg(f))F.set(f.name,f);document.getElementById('nf').textContent=F.size+' fotos cargadas';PL=null;document.getElementById('go').disabled=true}
+document.getElementById('dir').onchange=e=>sumar(e.target.files);document.getElementById('fs').onchange=e=>sumar(e.target.files);
+const dr=document.getElementById('dr');dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
+async function leerEntrada(en,out){if(en.isFile)await new Promise(ok=>en.file(f=>{out.push(f);ok()},ok));else if(en.isDirectory){const rd=en.createReader();let lote;do{lote=await new Promise(ok=>rd.readEntries(ok,()=>ok([])));for(const e of lote)await leerEntrada(e,out)}while(lote.length)}}
+dr.ondrop=async e=>{e.preventDefault();dr.classList.remove('on');const out=[];for(const it of [...e.dataTransfer.items]){const en=it.webkitGetAsEntry&&it.webkitGetAsEntry();if(en)await leerEntrada(en,out);else if(it.getAsFile())out.push(it.getAsFile())}sumar(out)};
+async function revisar(){const ids=document.getElementById('l').value.split(/\\n/).map(x=>x.trim()).filter(Boolean);if(!ids.length){est('<span class="err">Pegá la lista.</span>');return}if(!F.size){est('<span class="err">Elegí las fotos.</span>');return}
+ est('Leyendo '+ids.length+' y comparando nombres...');const d=await post('plan',{ids,nombres:[...F.keys()],sinVar:document.getElementById('sinvar').checked});if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}PL=d;pintar()}
+function pintar(){const d=PL;let h='<table><tr><th></th><th>Foto</th><th>'+(ML?'Publicación':'Producto')+'</th><th>Variante</th><th>Coincidencia</th><th>Estado</th></tr>'+d.filas.map((r,i)=>'<tr><td><input type="checkbox" data-i="'+i+'"'+(r.no?'':' checked')+' onchange="PL.filas['+i+'].no=!this.checked"></td><td><img id="im'+i+'"> <span class="g">'+esc(r.archivo)+'</span></td><td>'+esc(r.id)+'<br><span class="g">'+esc(String(r.titulo).slice(0,60))+(r.estado&&r.estado!=='active'?' · '+esc(r.estado):'')+'</span></td><td>'+esc(r.variante?r.nombre:'(sin variantes)')+'</td><td><span class="tipo'+(r.tipo==='exacto'?'':' p')+'">'+esc(r.tipo)+'</span></td><td id="e'+i+'" class="'+(r.ok?'ok':r.err?'err':'')+'">'+esc(r.ok?'✓ Guardada':r.err||'')+'</td></tr>').join('')+'</table>';
+ if(d.sinUsar.length)h+='<p class="err">Fotos que no coinciden con ningún diseño ('+d.sinUsar.length+'): '+esc(d.sinUsar.join(', '))+'</p>';
+ if(d.sinFoto.length)h+='<p class="g">Variantes sin foto en la carpeta ('+d.sinFoto.length+'): '+esc(d.sinFoto.slice(0,40).map(x=>x.nombre).join(', '))+(d.sinFoto.length>40?'…':'')+'</p>';
+ if(d.errores.length)h+='<p class="err">'+esc(d.errores.join(' | '))+'</p>';
+ document.getElementById('t').innerHTML=h;d.filas.forEach((r,i)=>{const im=document.getElementById('im'+i),f=F.get(r.archivo);if(im&&f)im.src=URL.createObjectURL(f)});
+ const n=d.filas.length;document.getElementById('go').disabled=!n;est(n+' fotos para poner. Revisá las "parecido" o "título" (en amarillo) y destildá las que no van.')}
+async function correr(){const pos=document.getElementById('pos').value,modo=ML?document.getElementById('modo').value:'insertar',asig=!ML&&document.getElementById('asig').checked;
+ const todo=PL.filas.filter(r=>!r.no&&!r.ok);if(!todo.length||!confirm('¿Poner '+todo.length+' fotos en ${tienda}?'))return;document.getElementById('go').disabled=true;
+ const subidas=new Map(),porProd=new Map();let n=0,mal=0;
+ for(const r of todo){n++;est('Guardando '+n+' de '+todo.length+'...');const ce=document.getElementById('e'+PL.filas.indexOf(r));
+  try{if(ML){let fid=subidas.get(r.archivo);if(!fid){const fd=new FormData();fd.append('file',F.get(r.archivo));const s=await fetch(B+'/subir',{method:'POST',body:fd}).then(x=>x.json());if(s.error)throw new Error(s.error);fid=s.id;subidas.set(r.archivo,fid)}
+    const d=await post('insertar',{id:r.id,variante:r.variante,foto:fid,modo,pos});if(d.error)throw new Error(d.error)}
+   else{const k=r.id+'|'+r.archivo;let img=porProd.get(k);if(!img){const d=await post('subir',{producto:r.id,nombre:r.archivo,data:await b64(F.get(r.archivo)),pos,silencio:1});if(d.error)throw new Error(d.error);img=d.nueva;porProd.set(k,img)}
+    if(asig&&r.variante&&img){const d=await post('variante',{producto:r.id,variante:r.variante,foto:img});if(d.error)throw new Error(d.error)}}
+   r.ok=true;ce.className='ok';ce.textContent='✓ Guardada'}catch(e){mal++;r.err=e.message;ce.className='err';ce.textContent=e.message}}
+ await post('fin',{producto:1,ok:[...new Set(PL.filas.filter(r=>r.ok).map(r=>r.id))],errores:mal,modo:'por diseño'});
+ est('<span class="ok">Listo: '+PL.filas.filter(r=>r.ok).length+' fotos puestas.</span>'+(mal?' <span class="err">'+mal+' con error (ver la tabla).</span>':''))}
+</script></body></html>`;
+};
+
 const PAG_LOTE = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos en lote</title>${ESTILO}
 <style>.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:16px;text-align:center;color:#6b7280;cursor:pointer;margin:10px 0}.drop.on{border-color:#1a73e8;background:#f3f7ff}
-td img{width:54px;height:54px;object-fit:contain;background:#fafbfc;border-radius:6px}select{font:inherit;padding:7px;border-radius:7px}textarea{width:100%;height:120px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}</style></head><body><style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}</style><div class="tabs"><a href="/x/ml-fotos">Una publicación</a><a href="/x/ml-fotos-lote" class="on">Muchas publicaciones</a></div>
+td img{width:54px;height:54px;object-fit:contain;background:#fafbfc;border-radius:6px}select{font:inherit;padding:7px;border-radius:7px}textarea{width:100%;height:120px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}</style></head><body><style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}</style><div class="tabs"><a href="/x/ml-fotos">Una publicación</a><a href="/x/ml-fotos-lote" class="on">Muchas publicaciones</a><a href="/x/ml-fotos-diseno">Por diseño</a></div>
 <p class="g"><b>1.</b> Pegá las publicaciones, una por línea: <code>MLA123456</code> o, si tiene variantes, <code>MLA123456;id_variante</code> (el Claude de administración te las arma con el catálogo).</p>
 <textarea id="l" placeholder="MLA1854252427&#10;MLA1134761331;206667850095"></textarea>
 <p class="g"><b>2.</b> Arrastrá las fotos. Si el nombre del archivo tiene el número de la publicación (ej. <code>MLA1854252427.jpg</code>) se asigna sola; si no, se asignan en el orden de la lista. También podés usar <b>una misma foto para todas</b>.</p>
@@ -408,7 +524,7 @@ async function correr(){const modo=document.getElementById('modo').value,pos=doc
 const PAG_FOTOS = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos ML</title>${ESTILO}
 <style>.fotos{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.f{width:130px;border:1px solid #e5e7eb;border-radius:10px;padding:6px;text-align:center;background:#fafbfc}
 .f img{width:118px;height:118px;object-fit:contain;background:#fff;border-radius:6px}.f button{padding:2px 8px;font-size:13px;margin:2px}.n{font-weight:700}
-select{font:inherit;padding:7px;border-radius:7px}.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:14px;text-align:center;color:#6b7280;cursor:pointer}.drop.on{border-color:#1a73e8;background:#f3f7ff}</style></head><body><style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}</style><div class="tabs"><a href="/x/ml-fotos" class="on">Una publicación</a><a href="/x/ml-fotos-lote">Muchas publicaciones</a></div>
+select{font:inherit;padding:7px;border-radius:7px}.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:14px;text-align:center;color:#6b7280;cursor:pointer}.drop.on{border-color:#1a73e8;background:#f3f7ff}</style></head><body><style>.tabs{display:flex;gap:6px;margin:-4px 0 12px}.tabs a{padding:7px 14px;border-radius:8px;border:1px solid #cbd0d8;color:#1d1d1f;text-decoration:none;font-size:14px}.tabs a.on{background:#1f2430;color:#fff;border-color:#1f2430}</style><div class="tabs"><a href="/x/ml-fotos" class="on">Una publicación</a><a href="/x/ml-fotos-lote">Muchas publicaciones</a><a href="/x/ml-fotos-diseno">Por diseño</a></div>
 <p class="g">Poné el MLA o el link de la publicación. Podés ordenar, sacar y subir fotos; nada cambia en Mercado Libre hasta que tocás Guardar.</p>
 <form onsubmit="ver();return false"><input id="id" placeholder="MLA1134761331 o link" style="width:60%"> <button>Ver</button></form>
 <div id="pub"></div>
