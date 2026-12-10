@@ -164,7 +164,8 @@ async function cargar(){
 }
 async function marcar(id,v){if(v)cerrar();await fetch('/deposito/panel/hecho?k='+encodeURIComponent(K)+'&id='+id+'&v='+v,{method:'POST'});nuevosIds.delete(id);cargar()}
 cargar();setInterval(cargar,60000);
-</script><script>function bismillah(){document.getElementById('bism').style.display='flex';try{const s=speechSynthesis;s.cancel();
-const vs=s.getVoices(),ars=vs.filter(v=>/^ar/i.test(v.lang)),ar=ars.find(v=>/majed|maged|tarik|hamed|naayf|male/i.test(v.name))||ars[0];const u=new SpeechSynthesisUtterance(ar?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ':'Bismillaaah, ir Rahmaaan, ir Raheeem');
-if(ar){u.voice=ar;u.lang=ar.lang}else u.lang='en-US';u.rate=.55;u.pitch=.55;s.speak(u)}catch(e){}}try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div></body></html>
+</script><script>// Audio: "Bismillah Al-Rahman Al-Rahim-ar" de باسم, Wikimedia Commons, CC BY 4.0 (https://commons.wikimedia.org/wiki/File:Bismillah_Al-Rahman_Al-Rahim-ar.wav). Se reproduce un poco más lento y grave.
+function bismillah(){document.getElementById('bism').style.display='flex';try{const a=new Audio('https://upload.wikimedia.org/wikipedia/commons/transcoded/2/2b/Bismillah_Al-Rahman_Al-Rahim-ar.wav/Bismillah_Al-Rahman_Al-Rahim-ar.wav.mp3');
+a.preservesPitch=false;a.mozPreservesPitch=false;a.webkitPreservesPitch=false;a.playbackRate=.86;a.play().catch(voz)}catch(e){voz()}}
+function voz(){try{const s=speechSynthesis;s.cancel();const vs=s.getVoices(),ar=vs.find(v=>/^ar/i.test(v.lang));const u=new SpeechSynthesisUtterance(ar?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ':'Bismillah ir Rahman ir Rahim');if(ar){u.voice=ar;u.lang=ar.lang}u.rate=.8;u.pitch=.8;s.speak(u)}catch(e){}}</script><div id="bism" onclick="this.style.display='none'"><div><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span><small style="display:block;margin-top:12px;font-size:10px;opacity:.45">Audio: باسم · Wikimedia Commons · CC BY 4.0</small></div></div></body></html>
 `;
