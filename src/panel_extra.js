@@ -11,41 +11,89 @@ const normId = s => { const m = String(s || '').toUpperCase().match(/MLA-?(\d{6,
 
 export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
 
-  // ---------------- Stock Tiendanube minorista
-  async function tnStock(req, env, url, log) {
-    const p = url.pathname;
-    if (p === '/x/tn-stock') return html(PAG_TN);
-    if (p === '/x/tn-stock/buscar') {
-      const q = (url.searchParams.get('q') || '').trim();
-      if (q.length < 2) return json({ productos: [] });
-      const r = await tnFetch(env, 'GET', `/products?q=${encodeURIComponent(q)}&per_page=25&fields=id,name,variants,published`);
-      return json({ productos: (r || []).map(x => ({ id: x.id, nombre: tnNom(x.name), publicado: x.published,
-        variantes: (x.variants || []).map(v => ({ id: v.id, sku: v.sku || '', stock: v.stock, nombre: (v.values || []).map(tnNom).join(' / ') })) })) });
-    }
-    if (p === '/x/tn-stock/guardar' && req.method === 'POST') {
-      const b = await req.json().catch(() => ({}));
-      const cambios = (b.cambios || []).slice(0, 60);
-      const out = [];
-      for (const c of cambios) {
-        const pid = Number(c.producto), vid = Number(c.variante);
-        const nuevo = c.stock === '' || c.stock == null ? null : Math.max(0, Math.round(Number(c.stock)));
-        if (!pid || !vid || (nuevo !== null && !Number.isFinite(nuevo))) { out.push({ ...c, error: 'datos no válidos' }); continue; }
-        try {
-          const prod = await tnFetch(env, 'GET', `/products/${pid}?fields=id,name,variants`);
-          const v = (prod && prod.variants || []).find(x => x.id === vid);
-          if (!v) { out.push({ ...c, error: 'no encontré la variante' }); continue; }
-          const antes = v.stock;
-          await tnFetch(env, 'PUT', `/products/${pid}/variants/${vid}`, { stock: nuevo });
-          out.push({ producto: pid, variante: vid, nombre: tnNom(prod.name) + ((v.values || []).length ? ' · ' + v.values.map(tnNom).join(' / ') : ''), antes, despues: nuevo, ok: true });
-        } catch (e) { out.push({ ...c, error: txt(e) }); }
+  // ---------------- Tiendanube (minorista directo, mayorista por el bot-mayorista): stock, precios y títulos
+  // Las dos tiendas tienen las mismas tres herramientas. "nucleo" hace lo mismo que src/panel_api.js del bot-mayorista.
+  const vista = v => ({ id: v.id, sku: v.sku || '', stock: v.stock, precio: v.price, promo: v.promotional_price, nombre: (v.values || []).map(tnNom).join(' / ') });
+  const num = x => (x === '' || x == null ? null : Number(x));
+  function nucleo(get, put) {
+    return {
+      async buscar(q) {
+        if (q.length < 2) return { productos: [] };
+        const r = await get(`/products?q=${encodeURIComponent(q)}&per_page=25&fields=id,name,handle,variants,published`);
+        return { productos: (r || []).map(x => ({ id: x.id, nombre: tnNom(x.name), publicado: x.published, variantes: (x.variants || []).map(vista) })) };
+      },
+      async variante(b) {
+        const pid = Number(b.producto), vid = Number(b.variante);
+        if (!pid || !vid) throw new Error('datos no válidos');
+        const prod = await get(`/products/${pid}?fields=id,name,variants`);
+        const v = (prod && prod.variants || []).find(x => x.id === vid);
+        if (!v) throw new Error('no encontré la variante');
+        const cambio = {};
+        if ('stock' in b) { const n = num(b.stock); if (n !== null && (!Number.isFinite(n) || n < 0)) throw new Error('stock no válido'); cambio.stock = n === null ? null : Math.round(n); }
+        if ('precio' in b) { const n = num(b.precio); if (!Number.isFinite(n) || n <= 0) throw new Error('precio no válido'); cambio.price = String(n); }
+        if ('promo' in b) { const n = num(b.promo); if (n !== null && (!Number.isFinite(n) || n <= 0)) throw new Error('precio promocional no válido'); cambio.promotional_price = n === null ? null : String(n); }
+        if (!Object.keys(cambio).length) throw new Error('nada para cambiar');
+        await put(`/products/${pid}/variants/${vid}`, cambio);
+        const p2 = await get(`/products/${pid}?fields=id,name,variants`);
+        const v2 = (p2.variants || []).find(x => x.id === vid) || v;
+        return { ok: true, producto: pid, variante: vid, nombre: tnNom(prod.name) + ((v.values || []).length ? ' · ' + v.values.map(tnNom).join(' / ') : ''), antes: vista(v), despues: vista(v2) };
+      },
+      async producto(b) {
+        // Cambia el título SIN cambiar la URL: Tiendanube genera una URL nueva si no se le manda la de antes.
+        const pid = Number(b.producto), nombre = String(b.nombre || '').trim();
+        if (!pid || nombre.length < 3) throw new Error('título no válido');
+        const prod = await get(`/products/${pid}?fields=id,name,handle`);
+        if (!prod) throw new Error('no encontré el producto');
+        const name = typeof prod.name === 'object' && prod.name ? { ...prod.name, es: nombre } : { es: nombre };
+        await put(`/products/${pid}`, { name, handle: prod.handle });
+        const p2 = await get(`/products/${pid}?fields=id,name,handle`);
+        return { ok: true, producto: pid, antes: { nombre: tnNom(prod.name) }, despues: { nombre: tnNom(p2.name) }, nombre: tnNom(p2.name) };
+      },
+    };
+  }
+  const minorista = env => nucleo(path => tnFetch(env, 'GET', path), (path, body) => tnFetch(env, 'PUT', path, body));
+  async function mayo(env, path, init = {}) {
+    if (!env.MAYO || !env.PANEL_MAYO_KEY) throw new Error('Falta conectar la mayorista (clave PANEL_MAYO_KEY).');
+    const r = await env.MAYO.fetch('https://bot-mayorista' + path, { ...init, headers: { 'x-panel': env.PANEL_MAYO_KEY, 'Content-Type': 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'bot-mayorista ' + r.status);
+    return d;
+  }
+  const mayorista = env => ({
+    buscar: q => mayo(env, '/panel/tn/buscar?q=' + encodeURIComponent(q)),
+    variante: b => mayo(env, '/panel/tn/variante', { method: 'POST', body: JSON.stringify(b) }),
+    producto: b => mayo(env, '/panel/tn/producto', { method: 'POST', body: JSON.stringify(b) }),
+  });
+  const TIENDAS = { tn: 'Tiendanube minorista', tnm: 'Tiendanube mayorista' };
+  const CAMPOS = { stock: 'stock', precios: 'precios', titulos: 'títulos' };
+  const f = (campo, v) => campo === 'stock' ? `${v.stock ?? 'sin control'}` : campo === 'precios' ? `$${v.precio}${v.promo ? ' (promo $' + v.promo + ')' : ''}` : v.nombre;
+
+  // /x/<tienda>/<campo>, /x/<tienda>/<campo>/buscar, /x/<tienda>/<campo>/guardar
+  async function tienda(req, env, url, log) {
+    const [, , td, campo, accion] = url.pathname.split('/');
+    if (!TIENDAS[td] || !CAMPOS[campo]) return json({ error: 'no existe' }, 404);
+    if (!accion) return html(pagTn(td, campo));
+    const T = td === 'tn' ? minorista(env) : mayorista(env);
+    try {
+      if (accion === 'buscar') return json(await T.buscar((url.searchParams.get('q') || '').trim()));
+      if (accion === 'guardar' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const out = [];
+        for (const c of (b.cambios || []).slice(0, 40)) {
+          // Cada herramienta solo puede tocar su campo.
+          const solo = campo === 'stock' ? { producto: c.producto, variante: c.variante, stock: c.stock }
+            : campo === 'precios' ? Object.fromEntries(Object.entries({ producto: c.producto, variante: c.variante, precio: c.precio, promo: c.promo }).filter(([k, v]) => v !== undefined))
+            : { producto: c.producto, nombre: c.nombre };
+          try { out.push(campo === 'titulos' ? await T.producto(solo) : await T.variante(solo)); } catch (e) { out.push({ ...c, error: txt(e) }); }
+        }
+        const ok = out.filter(x => x.ok);
+        if (ok.length) await log(td + ({ stock: '_stock', precios: '_precio', titulos: '_nombre' })[campo], `${TIENDAS[td]}, ${CAMPOS[campo]}: ${ok.length} cambios`,
+          ok.map(x => ({ producto: x.producto, variante: x.variante, nombre: x.nombre, ...x.antes })),
+          ok.map(x => ({ producto: x.producto, variante: x.variante, nombre: x.nombre, ...x.despues })),
+          ok.slice(0, 8).map(x => campo === 'titulos' ? `• ${x.antes.nombre} → <b>${x.despues.nombre}</b>` : `• ${String(x.nombre).slice(0, 55)}: ${f(campo, x.antes)} → <b>${f(campo, x.despues)}</b>`).join('\n') + (ok.length > 8 ? `\n… y ${ok.length - 8} más` : ''));
+        return json({ resultados: out });
       }
-      const ok = out.filter(x => x.ok);
-      if (ok.length) await log('tn_stock', `Stock Tiendanube minorista: ${ok.length} variantes`,
-        ok.map(x => ({ producto: x.producto, variante: x.variante, nombre: x.nombre, stock: x.antes })),
-        ok.map(x => ({ producto: x.producto, variante: x.variante, nombre: x.nombre, stock: x.despues })),
-        ok.slice(0, 8).map(x => `• ${x.nombre.slice(0, 60)}: ${x.antes ?? 'sin control'} → <b>${x.despues ?? 'sin control'}</b>`).join('\n') + (ok.length > 8 ? `\n… y ${ok.length - 8} más` : ''));
-      return json({ resultados: out });
-    }
+    } catch (e) { return json({ error: txt(e) }, 400); }
     return json({ error: 'no existe' }, 404);
   }
 
@@ -126,38 +174,7 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ error: 'no existe' }, 404);
   }
 
-  // ---------------- Tiendanube MAYORISTA (por el worker bot-mayorista, src/panel_api.js allá)
-  async function mayo(env, path, init = {}) {
-    if (!env.MAYO || !env.PANEL_MAYO_KEY) throw new Error('Falta conectar la mayorista (clave PANEL_MAYO_KEY).');
-    const r = await env.MAYO.fetch('https://bot-mayorista' + path, { ...init, headers: { 'x-panel': env.PANEL_MAYO_KEY, 'Content-Type': 'application/json' } });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'bot-mayorista ' + r.status);
-    return d;
-  }
-  async function tnMayo(req, env, url, log) {
-    const p = url.pathname;
-    if (p === '/x/tnm') return html(PAG_TNM);
-    try {
-      if (p === '/x/tnm/buscar') return json(await mayo(env, '/panel/tn/buscar?q=' + encodeURIComponent(url.searchParams.get('q') || '')));
-      if (p === '/x/tnm/guardar' && req.method === 'POST') {
-        const b = await req.json().catch(() => ({}));
-        const out = [];
-        for (const c of (b.cambios || []).slice(0, 40)) {
-          try { out.push(await mayo(env, '/panel/tn/variante', { method: 'POST', body: JSON.stringify(c) })); }
-          catch (e) { out.push({ ...c, error: txt(e) }); }
-        }
-        const ok = out.filter(x => x.ok);
-        const f = v => `stock ${v.stock ?? 'sin control'} · $${v.precio}${v.promo ? ' (promo $' + v.promo + ')' : ''}`;
-        if (ok.length) await log('tnm', `Tiendanube mayorista: ${ok.length} variantes`,
-          ok.map(x => ({ nombre: x.nombre, ...x.antes })), ok.map(x => ({ nombre: x.nombre, ...x.despues })),
-          ok.slice(0, 8).map(x => `• ${x.nombre.slice(0, 55)}: ${f(x.antes)} → <b>${f(x.despues)}</b>`).join('\n') + (ok.length > 8 ? `\n… y ${ok.length - 8} más` : ''));
-        return json({ resultados: out });
-      }
-    } catch (e) { return json({ error: txt(e) }, 400); }
-    return json({ error: 'no existe' }, 404);
-  }
-
-  return { tnStock, mlFotos, tnMayo };
+  return { tienda, mlFotos };
 }
 
 const ESTILO = `<style>
@@ -168,37 +185,33 @@ table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}td,th{b
 .g{color:#6b7280;font-size:13px}.err{color:#c62828}.ok{color:#2e7d32}.cam{background:#fff8e1}
 </style>`;
 
-const PAG_TN = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stock Tiendanube</title>${ESTILO}</head><body>
-<p class="g">Buscá por nombre o SKU, cambiá el stock de las variantes que quieras y tocá Guardar. Vacío = sin control de stock.</p>
+// Página de una herramienta de Tiendanube: buscar y editar en la tabla. Solo se manda lo que se cambió.
+const pagTn = (td, campo) => {
+  const tienda = td === 'tn' ? 'minorista' : 'mayorista';
+  const ayuda = campo === 'stock' ? 'cambiá el stock (vacío = sin control de stock)'
+    : campo === 'precios' ? 'cambiá el precio o el precio promocional (promo vacía = sin precio promocional)'
+    : 'cambiá el título del producto (la URL del producto no cambia)';
+  const cols = campo === 'stock' ? [['stock', 'Stock', 90]] : campo === 'precios' ? [['precio', 'Precio', 110], ['promo', 'Promo', 110]] : [];
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tiendanube ${tienda}</title>${ESTILO}</head><body>
+<p class="g">Tiendanube <b>${tienda}</b>. Buscá por nombre o SKU, ${ayuda} y tocá Guardar. Lo que cambiás se marca en amarillo.</p>
 <form onsubmit="buscar();return false"><input id="q" placeholder="Ej: platos de sitio celebremos" style="width:60%"> <button>Buscar</button></form>
 <div id="r"></div><p><button class="p" id="g" onclick="guardar()" disabled>Guardar cambios</button> <span id="est"></span></p>
 <script>
-const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let P=[];const est=t=>document.getElementById('est').innerHTML=t;
-async function buscar(){est('Buscando...');const d=await fetch('/x/tn-stock/buscar?q='+encodeURIComponent(document.getElementById('q').value)).then(r=>r.json());P=d.productos||[];
- document.getElementById('r').innerHTML=P.length?'<table><tr><th>Producto</th><th>Variante</th><th>SKU</th><th>Stock</th></tr>'+P.flatMap(p=>p.variantes.map(v=>'<tr><td>'+esc(p.nombre)+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td>'+esc(v.nombre)+'</td><td class="g">'+esc(v.sku)+'</td><td><input type="number" min="0" style="width:90px" data-p="'+p.id+'" data-v="'+v.id+'" data-a="'+(v.stock??'')+'" value="'+(v.stock??'')+'" oninput="marcar(this)"></td></tr>')).join('')+'</table>':'<p class="g">No encontré productos.</p>';est(d.error?'<span class="err">'+esc(d.error)+'</span>':'')}
-function marcar(i){i.closest('tr').classList.toggle('cam',i.value!==i.dataset.a);document.getElementById('g').disabled=!document.querySelector('tr.cam')}
-async function guardar(){const c=[...document.querySelectorAll('tr.cam input')].map(i=>({producto:i.dataset.p,variante:i.dataset.v,stock:i.value}));if(!c.length||!confirm('¿Guardar '+c.length+' cambios de stock en Tiendanube?'))return;
- document.getElementById('g').disabled=true;est('Guardando...');const d=await fetch('/x/tn-stock/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
- const ok=(d.resultados||[]).filter(x=>x.ok).length,mal=(d.resultados||[]).filter(x=>x.error);est('<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
-</script></body></html>`;
-
-const PAG_TNM = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tiendanube mayorista</title>${ESTILO}</head><body>
-<p class="g">Tiendanube <b>mayorista</b>. Buscá por nombre o SKU, cambiá stock, precio o precio promocional y tocá Guardar. Stock vacío = sin control. Promo vacía = sin precio promocional.</p>
-<form onsubmit="buscar();return false"><input id="q" placeholder="Ej: servilletas alila" style="width:60%"> <button>Buscar</button></form>
-<div id="r"></div><p><button class="p" id="g" onclick="guardar()" disabled>Guardar cambios</button> <span id="est"></span></p>
-<script>
+const B='/x/${td}/${campo}',CAMPO='${campo}',COLS=${JSON.stringify(cols)};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const est=t=>document.getElementById('est').innerHTML=t;
-const inp=(c,v,w)=>'<input type="number" min="0" step="any" style="width:'+w+'px" data-c="'+c+'" data-a="'+(v??'')+'" value="'+(v??'')+'" oninput="marcar(this)">';
-async function buscar(){est('Buscando...');const d=await fetch('/x/tnm/buscar?q='+encodeURIComponent(document.getElementById('q').value)).then(r=>r.json());const P=d.productos||[];
- document.getElementById('r').innerHTML=P.length?'<table><tr><th>Producto</th><th>Variante</th><th>SKU</th><th>Stock</th><th>Precio</th><th>Promo</th></tr>'+P.flatMap(p=>p.variantes.map(v=>'<tr data-p="'+p.id+'" data-v="'+v.id+'"><td>'+esc(p.nombre)+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td>'+esc(v.nombre)+'</td><td class="g">'+esc(v.sku)+'</td><td>'+inp('stock',v.stock,80)+'</td><td>'+inp('precio',v.precio,100)+'</td><td>'+inp('promo',v.promo,100)+'</td></tr>')).join('')+'</table>':'<p class="g">'+(d.error?'<span class="err">'+esc(d.error)+'</span>':'No encontré productos.')+'</p>';est('')}
+const inp=(c,v,w,tipo)=>'<input '+(tipo==='t'?'type="text"':'type="number" min="0" step="any"')+' style="width:'+w+'" data-c="'+c+'" data-a="'+esc(v??'')+'" value="'+esc(v??'')+'" oninput="marcar(this)">';
+async function buscar(){est('Buscando...');const d=await fetch(B+'/buscar?q='+encodeURIComponent(document.getElementById('q').value)).then(r=>r.json());const P=d.productos||[];let h='';
+ if(CAMPO==='titulos')h=P.length?'<table><tr><th>Título</th><th>Variantes</th></tr>'+P.map(p=>'<tr data-p="'+p.id+'"><td>'+inp('nombre',p.nombre,'95%','t')+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td class="g">'+p.variantes.length+'</td></tr>').join('')+'</table>':'';
+ else h=P.length?'<table><tr><th>Producto</th><th>Variante</th><th>SKU</th>'+COLS.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr>'+P.flatMap(p=>p.variantes.map(v=>'<tr data-p="'+p.id+'" data-v="'+v.id+'"><td>'+esc(p.nombre)+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td>'+esc(v.nombre)+'</td><td class="g">'+esc(v.sku)+'</td>'+COLS.map(c=>'<td>'+inp(c[0],v[c[0]],c[2]+'px')+'</td>').join('')+'</tr>')).join('')+'</table>':'';
+ document.getElementById('r').innerHTML=h||'<p class="g">'+(d.error?'<span class="err">'+esc(d.error)+'</span>':'No encontré productos.')+'</p>';est('');document.getElementById('g').disabled=true}
 function marcar(i){i.classList.toggle('cam',i.value!==i.dataset.a);const tr=i.closest('tr');tr.classList.toggle('cam',!!tr.querySelector('input.cam'));document.getElementById('g').disabled=!document.querySelector('tr.cam')}
 async function guardar(){const c=[...document.querySelectorAll('tr.cam')].map(tr=>{const o={producto:tr.dataset.p,variante:tr.dataset.v};tr.querySelectorAll('input.cam').forEach(i=>o[i.dataset.c]=i.value);return o});
- if(!c.length||!confirm('¿Guardar '+c.length+' cambios en la Tiendanube mayorista?'))return;document.getElementById('g').disabled=true;est('Guardando...');
- const d=await fetch('/x/tnm/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
+ if(!c.length||!confirm('¿Guardar '+c.length+' cambios en la Tiendanube ${tienda}?'))return;document.getElementById('g').disabled=true;est('Guardando...');
+ const d=await fetch(B+'/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
  const R=d.resultados||[],ok=R.filter(x=>x.ok).length,mal=R.filter(x=>x.error);est(d.error?'<span class="err">'+esc(d.error)+'</span>':'<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
 </script></body></html>`;
+};
 
 const PAG_FOTOS = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos ML</title>${ESTILO}
 <style>.fotos{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.f{width:130px;border:1px solid #e5e7eb;border-radius:10px;padding:6px;text-align:center;background:#fafbfc}

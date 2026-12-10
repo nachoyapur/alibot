@@ -18,10 +18,12 @@ export const PERMISOS = {
   ml_dejar: { grupo: 'ml', nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
   ml_exportar: { grupo: 'ml', nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
   ml_imagenes: { grupo: 'ml', nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
-  tn_precios: { grupo: 'tn', nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
-  tn_titulos: { grupo: 'tn', nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
-  tn_stock: { grupo: 'tn', nombre: 'Stock Tiendanube minorista', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn-stock', extra: 'tnStock' },
-  tnm: { grupo: 'tnm', nombre: 'Tiendanube mayorista', desc: 'Buscar productos y cambiar stock, precio y precio promocional de la mayorista.', listo: true, pagina: '/x/tnm', extra: 'tnMayo' },
+  tn_stock: { grupo: 'tn', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn/stock', extra: 'tienda' },
+  tn_precio: { grupo: 'tn', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tn/precios', extra: 'tienda' },
+  tn_nombre: { grupo: 'tn', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tn/titulos', extra: 'tienda' },
+  tnm_stock: { grupo: 'tnm', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tnm/stock', extra: 'tienda' },
+  tnm_precio: { grupo: 'tnm', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tnm/precios', extra: 'tienda' },
+  tnm_nombre: { grupo: 'tnm', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tnm/titulos', extra: 'tienda' },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 
