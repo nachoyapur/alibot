@@ -81,6 +81,7 @@ import { makeMensajes } from './mensajes.js';
 import { makeSalud } from './salud.js';
 import { makeStockLote } from './stock_lote.js';
 import { makePanel } from './panel.js';
+import { makePanelExtra } from './panel_extra.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 
 const ML = 'https://api.mercadolibre.com';
@@ -1331,7 +1332,7 @@ async function handleTelegram(update, env) {
 
 const sync = makeSync({ mlGet, mlPut, tnFetch, sendTelegram });
 const stockLote = makeStockLote({ mlGet, mlPut });
-const panel = makePanel({ stockLote, sendTelegram });
+const panel = makePanel({ stockLote, sendTelegram, extra: makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) });
 const preguntas = makePreguntas({ mlGet, mlSend, tg, tnFetch });
 const promos = makePromos({ mlGet, mlSend, sendTelegram });
 const cuotas = makePublicacionesCuotas({ mlGet });

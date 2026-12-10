@@ -19,10 +19,10 @@ export const PERMISOS = {
   ml_dejar: { nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
   ml_publicidad: { nombre: 'Campañas de Mercado Ads', desc: 'Ver y manejar las campañas de publicidad.', listo: true, pagina: '/publicidad/campanas', rutas: ['/publicidad/campanas'], clave: 'hermano' },
   ml_exportar: { nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
-  ml_imagenes: { nombre: 'Cambiar fotos de publicaciones ML', desc: 'Subir o cambiar las fotos de una publicación.', listo: false },
+  ml_imagenes: { nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
   tn_precios: { nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
   tn_titulos: { nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
-  tn_stock: { nombre: 'Stock Tiendanube', desc: 'Cambiar stock de la minorista.', listo: false },
+  tn_stock: { nombre: 'Stock Tiendanube minorista', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn-stock', extra: 'tnStock' },
   tnm: { nombre: 'Tiendanube mayorista', desc: 'Títulos, precios y stock de la mayorista.', listo: false },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
@@ -31,7 +31,7 @@ const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') +
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
-export function makePanel({ stockLote, sendTelegram }) {
+export function makePanel({ stockLote, sendTelegram, extra }) {
   let certs = null, certsAt = 0;
 
   // Verifica el login de Cloudflare Access (JWT firmado). Devuelve el mail o null.
@@ -140,6 +140,18 @@ export function makePanel({ stockLote, sendTelegram }) {
         const r = await env.DB.prepare('SELECT * FROM panel_usuarios ORDER BY creado').all();
         return json({ usuarios: (r.results || []).map(x => ({ ...x, permisos: JSON.parse(x.permisos || '[]') })), duenos: dueno(env) });
       }
+      // ---- Herramientas nuevas del panel (src/panel_extra.js)
+      const nueva = Object.entries(PERMISOS).find(([, v]) => v.extra && enRuta(p, v.pagina));
+      if (nueva) {
+        const [k, v] = nueva;
+        if (!puede(k)) return new Response('No tenés permiso para esta herramienta.', { status: 403 });
+        const log = async (accion, detalle, antes, despues, aviso) => {
+          await registrar(env, req, u, accion, detalle, antes, despues);
+          if (aviso) await avisar(env, req, u, `🛠 <b>${esc(v.nombre)}</b>\n${aviso}`);
+        };
+        return extra[v.extra](req, env, url, log);
+      }
+
       // ---- Páginas existentes del bot, a través del panel
       const herr = Object.entries(PERMISOS).find(([, v]) => v.rutas && v.rutas.some(r => enRuta(p, r)));
       if (herr) {
