@@ -23,7 +23,7 @@ export const PERMISOS = {
   tn_precios: { nombre: 'Precios promocionales Tiendanube', desc: 'Cargar o restaurar precios promocionales en la minorista.', listo: true, pagina: '/precios/promo', rutas: ['/precios/promo'], clave: 'hermano' },
   tn_titulos: { nombre: 'Títulos Tiendanube', desc: 'Cambiar títulos de la minorista en lote, con simular y restaurar.', listo: true, pagina: '/titulos', rutas: ['/titulos'], clave: 'hermano' },
   tn_stock: { nombre: 'Stock Tiendanube minorista', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn-stock', extra: 'tnStock' },
-  tnm: { nombre: 'Tiendanube mayorista', desc: 'Títulos, precios y stock de la mayorista.', listo: false },
+  tnm: { nombre: 'Tiendanube mayorista', desc: 'Buscar productos y cambiar stock, precio y precio promocional de la mayorista.', listo: true, pagina: '/x/tnm', extra: 'tnMayo' },
 };
 const enRuta = (p, r) => p === r || p.startsWith(r + '/');
 

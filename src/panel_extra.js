@@ -126,7 +126,38 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ error: 'no existe' }, 404);
   }
 
-  return { tnStock, mlFotos };
+  // ---------------- Tiendanube MAYORISTA (por el worker bot-mayorista, src/panel_api.js allá)
+  async function mayo(env, path, init = {}) {
+    if (!env.MAYO || !env.PANEL_MAYO_KEY) throw new Error('Falta conectar la mayorista (clave PANEL_MAYO_KEY).');
+    const r = await env.MAYO.fetch('https://bot-mayorista' + path, { ...init, headers: { 'x-panel': env.PANEL_MAYO_KEY, 'Content-Type': 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'bot-mayorista ' + r.status);
+    return d;
+  }
+  async function tnMayo(req, env, url, log) {
+    const p = url.pathname;
+    if (p === '/x/tnm') return html(PAG_TNM);
+    try {
+      if (p === '/x/tnm/buscar') return json(await mayo(env, '/panel/tn/buscar?q=' + encodeURIComponent(url.searchParams.get('q') || '')));
+      if (p === '/x/tnm/guardar' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const out = [];
+        for (const c of (b.cambios || []).slice(0, 40)) {
+          try { out.push(await mayo(env, '/panel/tn/variante', { method: 'POST', body: JSON.stringify(c) })); }
+          catch (e) { out.push({ ...c, error: txt(e) }); }
+        }
+        const ok = out.filter(x => x.ok);
+        const f = v => `stock ${v.stock ?? 'sin control'} · $${v.precio}${v.promo ? ' (promo $' + v.promo + ')' : ''}`;
+        if (ok.length) await log('tnm', `Tiendanube mayorista: ${ok.length} variantes`,
+          ok.map(x => ({ nombre: x.nombre, ...x.antes })), ok.map(x => ({ nombre: x.nombre, ...x.despues })),
+          ok.slice(0, 8).map(x => `• ${x.nombre.slice(0, 55)}: ${f(x.antes)} → <b>${f(x.despues)}</b>`).join('\n') + (ok.length > 8 ? `\n… y ${ok.length - 8} más` : ''));
+        return json({ resultados: out });
+      }
+    } catch (e) { return json({ error: txt(e) }, 400); }
+    return json({ error: 'no existe' }, 404);
+  }
+
+  return { tnStock, mlFotos, tnMayo };
 }
 
 const ESTILO = `<style>
@@ -150,6 +181,23 @@ function marcar(i){i.closest('tr').classList.toggle('cam',i.value!==i.dataset.a)
 async function guardar(){const c=[...document.querySelectorAll('tr.cam input')].map(i=>({producto:i.dataset.p,variante:i.dataset.v,stock:i.value}));if(!c.length||!confirm('¿Guardar '+c.length+' cambios de stock en Tiendanube?'))return;
  document.getElementById('g').disabled=true;est('Guardando...');const d=await fetch('/x/tn-stock/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
  const ok=(d.resultados||[]).filter(x=>x.ok).length,mal=(d.resultados||[]).filter(x=>x.error);est('<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
+</script></body></html>`;
+
+const PAG_TNM = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tiendanube mayorista</title>${ESTILO}</head><body>
+<p class="g">Tiendanube <b>mayorista</b>. Buscá por nombre o SKU, cambiá stock, precio o precio promocional y tocá Guardar. Stock vacío = sin control. Promo vacía = sin precio promocional.</p>
+<form onsubmit="buscar();return false"><input id="q" placeholder="Ej: servilletas alila" style="width:60%"> <button>Buscar</button></form>
+<div id="r"></div><p><button class="p" id="g" onclick="guardar()" disabled>Guardar cambios</button> <span id="est"></span></p>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const est=t=>document.getElementById('est').innerHTML=t;
+const inp=(c,v,w)=>'<input type="number" min="0" step="any" style="width:'+w+'px" data-c="'+c+'" data-a="'+(v??'')+'" value="'+(v??'')+'" oninput="marcar(this)">';
+async function buscar(){est('Buscando...');const d=await fetch('/x/tnm/buscar?q='+encodeURIComponent(document.getElementById('q').value)).then(r=>r.json());const P=d.productos||[];
+ document.getElementById('r').innerHTML=P.length?'<table><tr><th>Producto</th><th>Variante</th><th>SKU</th><th>Stock</th><th>Precio</th><th>Promo</th></tr>'+P.flatMap(p=>p.variantes.map(v=>'<tr data-p="'+p.id+'" data-v="'+v.id+'"><td>'+esc(p.nombre)+(p.publicado?'':' <span class="g">(oculto)</span>')+'</td><td>'+esc(v.nombre)+'</td><td class="g">'+esc(v.sku)+'</td><td>'+inp('stock',v.stock,80)+'</td><td>'+inp('precio',v.precio,100)+'</td><td>'+inp('promo',v.promo,100)+'</td></tr>')).join('')+'</table>':'<p class="g">'+(d.error?'<span class="err">'+esc(d.error)+'</span>':'No encontré productos.')+'</p>';est('')}
+function marcar(i){i.classList.toggle('cam',i.value!==i.dataset.a);const tr=i.closest('tr');tr.classList.toggle('cam',!!tr.querySelector('input.cam'));document.getElementById('g').disabled=!document.querySelector('tr.cam')}
+async function guardar(){const c=[...document.querySelectorAll('tr.cam')].map(tr=>{const o={producto:tr.dataset.p,variante:tr.dataset.v};tr.querySelectorAll('input.cam').forEach(i=>o[i.dataset.c]=i.value);return o});
+ if(!c.length||!confirm('¿Guardar '+c.length+' cambios en la Tiendanube mayorista?'))return;document.getElementById('g').disabled=true;est('Guardando...');
+ const d=await fetch('/x/tnm/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cambios:c})}).then(r=>r.json());
+ const R=d.resultados||[],ok=R.filter(x=>x.ok).length,mal=R.filter(x=>x.error);est(d.error?'<span class="err">'+esc(d.error)+'</span>':'<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
 </script></body></html>`;
 
 const PAG_FOTOS = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos ML</title>${ESTILO}
