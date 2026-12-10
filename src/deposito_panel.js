@@ -165,10 +165,10 @@ async function cargar(){
 async function marcar(id,v){if(v)cerrar();await fetch('/deposito/panel/hecho?k='+encodeURIComponent(K)+'&id='+id+'&v='+v,{method:'POST'});nuevosIds.delete(id);cargar()}
 cargar();setInterval(cargar,60000);
 </script><script>// Audio elegido por Tobias (10/12/2026): recitación de Al-Fatiha "001Fatiha.ogg", Wikimedia Commons, CC0 (dominio público),
-// recortada a la basmala (0,9 s a 4,5 s). https://commons.wikimedia.org/wiki/File:001Fatiha.ogg
+// recortada a la basmala (4,65 s a 7,6 s; antes de eso dice el A'udhu billah). https://commons.wikimedia.org/wiki/File:001Fatiha.ogg
 let bismAu=null,bismTm=null;
 function bismillah(){const im=document.getElementById('bismimg'),se=document.querySelector('.sello');if(im&&se)im.src=se.src;document.getElementById('bism').style.display='flex';
 try{if(bismAu)bismAu.pause();clearTimeout(bismTm);const a=new Audio('https://upload.wikimedia.org/wikipedia/commons/transcoded/8/85/001Fatiha.ogg/001Fatiha.ogg.mp3');bismAu=a;
-a.addEventListener('loadedmetadata',()=>{a.currentTime=.9;a.play().catch(voz);bismTm=setTimeout(()=>a.pause(),3700)},{once:true});a.addEventListener('error',voz,{once:true});a.load()}catch(e){voz()}}
+a.addEventListener('loadedmetadata',()=>{a.currentTime=4.65;a.play().catch(voz);bismTm=setTimeout(()=>a.pause(),2950)},{once:true});a.addEventListener('error',voz,{once:true});a.load()}catch(e){voz()}}
 function voz(){try{const s=speechSynthesis;s.cancel();const vs=s.getVoices(),ar=vs.find(v=>/^ar/i.test(v.lang));const u=new SpeechSynthesisUtterance(ar?'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ':'Bismillah ir Rahman ir Rahim');if(ar){u.voice=ar;u.lang=ar.lang}u.rate=.8;u.pitch=.8;s.speak(u)}catch(e){}}</script><div id="bism" onclick="this.style.display='none'"><div><img id="bismimg" alt="" style="height:72px;max-width:260px;display:block;margin:0 auto 16px;opacity:.95"><b>Bismillah Hir Rahman Nir Raheem</b><span>En el nombre de Dios, el más Clemente, el más Misericordioso</span></div></div></body></html>
 `;

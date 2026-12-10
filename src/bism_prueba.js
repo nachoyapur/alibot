@@ -3,7 +3,7 @@
 export const AUDIOS = [
   { n: 1, quien: 'Aaqib Azeez, mujawwad (melódico, largo)', lic: 'CC BY-SA 4.0', url: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Chapter_1%2C_Al-Fatiha_%28Mujawwad%29_-_Recitation_of_the_Holy_Qur%27an.mp3', desde: 0.2, hasta: 17.3 },
   { n: 2, quien: 'Aaqib Azeez, murattal', lic: 'CC0', url: 'https://upload.wikimedia.org/wikipedia/commons/5/5f/Chapter_1%2C_Al-Fatiha_%28Murattal%29_-_Recitation_of_the_Holy_Qur%27an.mp3', desde: 0.5, hasta: 6.2 },
-  { n: 3, quien: 'Recitación Al-Fatiha (kuran*sunnet*islam)', lic: 'CC0', url: 'https://upload.wikimedia.org/wikipedia/commons/8/85/001Fatiha.ogg', desde: 0.9, hasta: 4.5 },
+  { n: 3, quien: 'Recitación Al-Fatiha (kuran*sunnet*islam)', lic: 'CC0', url: 'https://upload.wikimedia.org/wikipedia/commons/8/85/001Fatiha.ogg', desde: 4.65, hasta: 7.6 },
   { n: 4, quien: 'Estilo Hamzah al-Kufi', lic: 'CC0', url: 'https://upload.wikimedia.org/wikipedia/commons/8/82/Al_Fatiha_in_Hamzah_al-Kufi_qiraat_style_or_harf.ogg', desde: 0.7, hasta: 4.8 },
   { n: 5, quien: 'Ibrahim Musa', lic: 'CC0', url: 'https://upload.wikimedia.org/wikipedia/commons/6/6d/AlF%C4%81tihatulKit%C4%81b.ogg', desde: 1.0, hasta: 5.7 },
   { n: 6, quien: 'Adeel Shaikh', lic: 'CC BY-SA 4.0', url: 'https://upload.wikimedia.org/wikipedia/commons/e/ea/Surah-Fathia.flac', desde: 0.2, hasta: 6.9 },
