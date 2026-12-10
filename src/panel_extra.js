@@ -7,6 +7,7 @@ const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, header
 const html = h => new Response(h, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 const txt = e => String((e && e.message) || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 300);
 const tnNom = v => (v == null ? '' : typeof v === 'string' ? v : v.es || Object.values(v)[0] || '');
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const normId = s => { const m = String(s || '').toUpperCase().match(/MLA-?(\d{6,})/); return m ? 'MLA' + m[1] : ''; };
 
 export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
@@ -110,9 +111,44 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     variantes: (it.variations || []).map(v => ({ id: v.id, nombre: varNom(v), stock: v.available_quantity, fotos: v.picture_ids || [] })),
   });
 
+  async function guardarFotos(env, b, log, itYa) {
+    const id = normId(b.id);
+    const fotos = [...new Set((b.fotos || []).map(String).filter(Boolean))];
+    if (!id) throw new Error('MLA no válido.');
+    if (!fotos.length) throw new Error('Tiene que quedar al menos una foto.');
+    if (fotos.length > 12) throw new Error('Mercado Libre acepta hasta 12 fotos por publicación o variante.');
+    const it = itYa || await leerItem(env, id);
+        const antes = resumen(it);
+        let body, que;
+        if (b.variante) {
+          const vid = Number(b.variante);
+          const va = (it.variations || []).find(v => v.id === vid);
+          if (!va) throw new Error('No encontré la variante.');
+          const variations = it.variations.map(v => ({ id: v.id, picture_ids: v.id === vid ? fotos : (v.picture_ids || []) }));
+          const usadas = new Set(variations.flatMap(v => v.picture_ids));
+          const orden = [...(it.pictures || []).map(f => f.id).filter(x => usadas.has(x)), ...fotos.filter(x => !(it.pictures || []).some(f => f.id === x))];
+          body = { pictures: orden.map(x => ({ id: x })), variations };
+          que = `variante ${varNom(va)}`;
+        } else {
+          // Si tiene variantes, las fotos que usan las variantes tienen que seguir en la publicación.
+          const deVar = (it.variations || []).flatMap(v => v.picture_ids || []).filter(x => !fotos.includes(x));
+          body = { pictures: [...fotos, ...new Set(deVar)].map(x => ({ id: x })) };
+          que = 'publicación';
+        }
+        await mlSend(env, 'PUT', `/items/${id}`, body);
+        const despues = resumen(await leerItem(env, id));
+        await log('ml_imagenes', `Fotos de ${id} (${que}): ${fotos.length} fotos`,
+          b.variante ? (antes.variantes.find(v => v.id === Number(b.variante)) || {}).fotos : antes.fotos.map(f => f.id),
+          b.variante ? (despues.variantes.find(v => v.id === Number(b.variante)) || {}).fotos : despues.fotos.map(f => f.id),
+          `• ${String(it.title).slice(0, 70)} (${que}): ${fotos.length} fotos\nhttps://articulo.mercadolibre.com.ar/${id.replace('MLA', 'MLA-')}`);
+        return { ok: true, ...despues };
+  }
+
   async function mlFotos(req, env, url, log) {
-    const p = url.pathname;
-    if (p === '/x/ml-fotos') return html(PAG_FOTOS);
+    // "Fotos en lote" usa las mismas funciones bajo /x/ml-fotos-lote/... (tiene su propio permiso).
+    const lote = url.pathname.startsWith('/x/ml-fotos-lote');
+    const p = lote ? url.pathname.replace('/x/ml-fotos-lote', '/x/ml-fotos') : url.pathname;
+    if (p === '/x/ml-fotos') return html(lote ? PAG_LOTE : PAG_FOTOS);
     if (p === '/x/ml-fotos/ver') {
       const id = normId(url.searchParams.get('id'));
       if (!id) return json({ error: 'Poné un MLA válido (por ejemplo MLA1134761331 o el link de la publicación).' }, 400);
@@ -138,37 +174,37 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     if (p === '/x/ml-fotos/guardar' && req.method === 'POST') {
       // body: { id, variante (opcional), fotos: [ids en orden] }
       const b = await req.json().catch(() => ({}));
-      const id = normId(b.id);
-      const fotos = [...new Set((b.fotos || []).map(String).filter(Boolean))];
-      if (!id) return json({ error: 'MLA no válido.' }, 400);
-      if (!fotos.length) return json({ error: 'Tiene que quedar al menos una foto.' }, 400);
-      if (fotos.length > 12) return json({ error: 'Mercado Libre acepta hasta 12 fotos por publicación o variante.' }, 400);
+      try { return json(await guardarFotos(env, b, log)); } catch (e) { return json({ error: txt(e) }, 400); }
+    }
+    if (p === '/x/ml-fotos/fin' && req.method === 'POST') {
+      const b = await req.json().catch(() => ({}));
+      const ok = (b.ok || []).slice(0, 200).map(normId).filter(Boolean);
+      if (ok.length) await log('ml_imagenes', `Fotos en lote: ${ok.length} publicaciones`, null, ok,
+        `Fotos en lote (${esc(b.modo || '')}): ${ok.length} publicaciones\n` + ok.slice(0, 10).map(x => '• ' + x).join('\n') + (ok.length > 10 ? `\n… y ${ok.length - 10} más` : '') + (b.errores ? `\n⚠️ ${b.errores} con error` : ''));
+      return json({ ok: true });
+    }
+    if (p === '/x/ml-fotos/insertar' && req.method === 'POST') {
+      // body: { id, variante (opcional), foto: id de la foto ya subida, modo: 'insertar' | 'reemplazar' | 'final', pos: 1.. }
+      const b = await req.json().catch(() => ({}));
       try {
+        const id = normId(b.id);
+        if (!id) throw new Error('MLA no válido.');
+        if (!b.foto) throw new Error('Falta la foto.');
         const it = await leerItem(env, id);
-        const antes = resumen(it);
-        let body, que;
+        let act;
         if (b.variante) {
-          const vid = Number(b.variante);
-          const va = (it.variations || []).find(v => v.id === vid);
-          if (!va) return json({ error: 'No encontré la variante.' }, 400);
-          const variations = it.variations.map(v => ({ id: v.id, picture_ids: v.id === vid ? fotos : (v.picture_ids || []) }));
-          const usadas = new Set(variations.flatMap(v => v.picture_ids));
-          const orden = [...(it.pictures || []).map(f => f.id).filter(x => usadas.has(x)), ...fotos.filter(x => !(it.pictures || []).some(f => f.id === x))];
-          body = { pictures: orden.map(x => ({ id: x })), variations };
-          que = `variante ${varNom(va)}`;
-        } else {
-          // Si tiene variantes, las fotos que usan las variantes tienen que seguir en la publicación.
-          const deVar = (it.variations || []).flatMap(v => v.picture_ids || []).filter(x => !fotos.includes(x));
-          body = { pictures: [...fotos, ...new Set(deVar)].map(x => ({ id: x })) };
-          que = 'publicación';
-        }
-        await mlSend(env, 'PUT', `/items/${id}`, body);
-        const despues = resumen(await leerItem(env, id));
-        await log('ml_imagenes', `Fotos de ${id} (${que}): ${fotos.length} fotos`,
-          b.variante ? (antes.variantes.find(v => v.id === Number(b.variante)) || {}).fotos : antes.fotos.map(f => f.id),
-          b.variante ? (despues.variantes.find(v => v.id === Number(b.variante)) || {}).fotos : despues.fotos.map(f => f.id),
-          `• ${String(it.title).slice(0, 70)} (${que}): ${fotos.length} fotos\nhttps://articulo.mercadolibre.com.ar/${id.replace('MLA', 'MLA-')}`);
-        return json({ ok: true, ...despues });
+          const va = (it.variations || []).find(v => v.id === Number(b.variante));
+          if (!va) throw new Error('No encontré la variante ' + b.variante + ' en ' + id + '.');
+          act = [...(va.picture_ids || [])];
+        } else if ((it.variations || []).length && !b.todas) {
+          throw new Error('Tiene variantes: poné MLA;id_variante (están en la hoja Variantes del catálogo).');
+        } else act = (it.pictures || []).map(f => f.id);
+        const pos = Math.max(1, Math.min(Number(b.pos) || 2, act.length + 1)) - 1;
+        if (b.modo === 'reemplazar' && act.length) act[Math.min(pos, act.length - 1)] = String(b.foto);
+        else if (b.modo === 'final') act.push(String(b.foto));
+        else act.splice(pos, 0, String(b.foto));
+        // En lote no avisa por cada una: la página avisa una sola vez al final (/fin).
+        return json(await guardarFotos(env, { id, variante: b.variante, fotos: act.slice(0, 12) }, (a, d, x, y) => log(a, d, x, y), it));
       } catch (e) { return json({ error: txt(e) }, 400); }
     }
     return json({ error: 'no existe' }, 404);
@@ -212,6 +248,41 @@ async function guardar(){const c=[...document.querySelectorAll('tr.cam')].map(tr
  const R=d.resultados||[],ok=R.filter(x=>x.ok).length,mal=R.filter(x=>x.error);est(d.error?'<span class="err">'+esc(d.error)+'</span>':'<span class="ok">Listo: '+ok+' guardados.</span>'+(mal.length?' <span class="err">'+mal.length+' con error: '+esc(mal.map(x=>x.error).join('; '))+'</span>':''));buscar()}
 </script></body></html>`;
 };
+
+const PAG_LOTE = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos en lote</title>${ESTILO}
+<style>.drop{border:2px dashed #cbd0d8;border-radius:10px;padding:16px;text-align:center;color:#6b7280;cursor:pointer;margin:10px 0}.drop.on{border-color:#1a73e8;background:#f3f7ff}
+td img{width:54px;height:54px;object-fit:contain;background:#fafbfc;border-radius:6px}select{font:inherit;padding:7px;border-radius:7px}textarea{width:100%;height:120px;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid #cbd0d8;border-radius:7px}</style></head><body>
+<p class="g"><b>1.</b> Pegá las publicaciones, una por línea: <code>MLA123456</code> o, si tiene variantes, <code>MLA123456;id_variante</code> (el Claude de administración te las arma con el catálogo).</p>
+<textarea id="l" placeholder="MLA1854252427&#10;MLA1134761331;206667850095"></textarea>
+<p class="g"><b>2.</b> Arrastrá las fotos. Si el nombre del archivo tiene el número de la publicación (ej. <code>MLA1854252427.jpg</code>) se asigna sola; si no, se asignan en el orden de la lista. También podés usar <b>una misma foto para todas</b>.</p>
+<div class="drop" id="dr" onclick="document.getElementById('file').click()">Arrastrá las fotos acá o tocá para elegirlas</div><input type="file" id="file" accept="image/*" multiple hidden>
+<label><input type="checkbox" id="misma"> Usar la primera foto para todas las publicaciones</label>
+<p class="g"><b>3.</b> Dónde va la foto: <select id="modo"><option value="insertar">Agregar en la posición</option><option value="reemplazar">Reemplazar la foto de la posición</option><option value="final">Agregar al final</option></select>
+ <input type="number" id="pos" value="2" min="1" max="12" style="width:70px"> <span class="g">(1 = la principal)</span></p>
+<p><button onclick="armar()">Revisar</button> <button class="p" id="go" onclick="correr()" disabled>Subir y guardar en Mercado Libre</button> <span id="est"></span></p>
+<div id="t"></div>
+<script>
+const B='/x/ml-fotos-lote';const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let F=[],R=[];const est=t=>document.getElementById('est').innerHTML=t;
+const dr=document.getElementById('dr');dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
+dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');F=F.concat([...e.dataTransfer.files]);armar()};document.getElementById('file').onchange=e=>{F=F.concat([...e.target.files]);armar()};
+function armar(){const L=document.getElementById('l').value.split(/\\n/).map(x=>x.trim()).filter(Boolean);
+ R=L.map(x=>{const m=x.toUpperCase().match(/MLA-?(\\d{6,})/);const v=(x.split(/[;,\\t]/)[1]||'').replace(/\\D/g,'');return{linea:x,id:m?'MLA'+m[1]:'',v,file:null,est:m?'':'MLA no válido'}});
+ const misma=document.getElementById('misma').checked,usadas=new Set();
+ R.forEach(r=>{if(!r.id)return;const num=r.id.slice(3);const f=F.find(f=>!usadas.has(f)&&f.name.replace(/\\D+/g,' ').split(' ').includes(num)&&(!r.v||f.name.includes(r.v)))||F.find(f=>!usadas.has(f)&&f.name.replace(/\\D+/g,' ').split(' ').includes(num));if(f&&!misma){r.file=f;usadas.add(f)}});
+ if(misma)R.forEach(r=>r.file=F[0]||null);else{const libres=F.filter(f=>!usadas.has(f));R.filter(r=>r.id&&!r.file).forEach(r=>r.file=libres.shift()||null)}
+ pintar();const ok=R.filter(r=>r.id&&r.file).length;document.getElementById('go').disabled=!ok;est(R.length?ok+' de '+R.length+' listas para subir.':'')}
+function pintar(){document.getElementById('t').innerHTML=R.length?'<table><tr><th>Publicación</th><th>Variante</th><th>Foto</th><th>Estado</th></tr>'+R.map((r,i)=>'<tr><td>'+esc(r.id||r.linea)+'</td><td class="g">'+esc(r.v)+'</td><td>'+(r.file?'<img id="im'+i+'"> <span class="g">'+esc(r.file.name)+'</span>':'<span class="err">sin foto</span>')+'</td><td id="e'+i+'" class="'+(r.ok?'ok':r.est?'err':'')+'">'+esc(r.ok?'✓ Guardada':r.est)+'</td></tr>').join('')+'</table>':'';
+ R.forEach((r,i)=>{if(r.file){const im=document.getElementById('im'+i);if(im)im.src=URL.createObjectURL(r.file)}})}
+async function correr(){const modo=document.getElementById('modo').value,pos=document.getElementById('pos').value;const todo=R.filter(r=>r.id&&r.file&&!r.ok);
+ if(!confirm('¿Subir y guardar la foto en '+todo.length+' publicaciones de Mercado Libre?'))return;document.getElementById('go').disabled=true;const subidas=new Map();let n=0,mal=0;
+ for(const r of todo){n++;est('Guardando '+n+' de '+todo.length+'...');const i=R.indexOf(r),ce=document.getElementById('e'+i);
+  try{let fid=subidas.get(r.file);if(!fid){const fd=new FormData();fd.append('file',r.file);const s=await fetch(B+'/subir',{method:'POST',body:fd}).then(x=>x.json());if(s.error)throw new Error(s.error);fid=s.id;subidas.set(r.file,fid)}
+   const d=await fetch(B+'/insertar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:r.id,variante:r.v,foto:fid,modo,pos})}).then(x=>x.json());if(d.error)throw new Error(d.error);
+   r.ok=true;ce.className='ok';ce.textContent='✓ Guardada'}catch(e){mal++;r.est=e.message;ce.className='err';ce.textContent=e.message}}
+ await fetch(B+'/fin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ok:R.filter(r=>r.ok).map(r=>r.id),errores:mal,modo:modo+' '+pos})});
+ est('<span class="ok">Listo: '+R.filter(r=>r.ok).length+' guardadas.</span>'+(mal?' <span class="err">'+mal+' con error (ver la tabla).</span>':''))}
+</script></body></html>`;
 
 const PAG_FOTOS = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fotos ML</title>${ESTILO}
 <style>.fotos{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.f{width:130px;border:1px solid #e5e7eb;border-radius:10px;padding:6px;text-align:center;background:#fafbfc}

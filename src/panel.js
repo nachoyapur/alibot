@@ -18,6 +18,7 @@ export const PERMISOS = {
   ml_dejar: { grupo: 'ml', nombre: 'Dejar una sola variante', desc: 'Deja una variante con stock y pone en 0 las demás (para Full).', listo: true, pagina: '/publicaciones/dejar', rutas: ['/publicaciones/dejar'], clave: 'hermano' },
   ml_exportar: { grupo: 'ml', nombre: 'Exportar publicaciones (solo ver)', desc: 'Descargar todas las publicaciones con sus datos. No cambia nada.', listo: true, pagina: '/publicaciones/exportar', rutas: ['/publicaciones/exportar'], clave: 'hermano' },
   ml_imagenes: { grupo: 'ml', nombre: 'Fotos de publicaciones ML', desc: 'Ver, ordenar, sacar y subir fotos de una publicación o de una variante.', listo: true, pagina: '/x/ml-fotos', extra: 'mlFotos' },
+  ml_fotos_lote: { grupo: 'ml', nombre: 'Fotos en lote', desc: 'Subir una foto (por ejemplo la de contexto) a muchas publicaciones de una vez.', listo: true, pagina: '/x/ml-fotos-lote', extra: 'mlFotos' },
   tn_stock: { grupo: 'tn', nombre: 'Stock', desc: 'Buscar productos y cambiar el stock de cada variante.', listo: true, pagina: '/x/tn/stock', extra: 'tienda' },
   tn_precio: { grupo: 'tn', nombre: 'Precios', desc: 'Buscar productos y cambiar precio y precio promocional de cada variante.', listo: true, pagina: '/x/tn/precios', extra: 'tienda' },
   tn_nombre: { grupo: 'tn', nombre: 'Títulos', desc: 'Buscar productos y cambiarles el título (la URL no cambia).', listo: true, pagina: '/x/tn/titulos', extra: 'tienda' },
