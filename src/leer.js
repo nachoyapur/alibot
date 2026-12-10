@@ -35,12 +35,15 @@ export function makeLeer(d) {
   const resp = (obj, status = 200) => new Response(limpio(JSON.stringify(obj)), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
   async function handle(req, env, url) {
-    const clave = (req.headers.get('x-clave') || '').trim();
+    // La clave puede ir en el encabezado x-clave o en ?k= (así la usa el Claude del depósito).
+    const clave = (req.headers.get('x-clave') || url.searchParams.get('k') || '').trim();
     const esAdmin = !!env.LECTURA_KEY && clave === String(env.LECTURA_KEY).trim();
     // Clave del equipo (secreto LECTURA_KEY_EQUIPO, 10/12/2026): solo GET de productos en /leer/tn y /leer/mayo,
     // y de publicaciones de ML en /leer/ml (rutas de ML_EQUIPO).
     // Se revoca sola con "npx wrangler secret delete LECTURA_KEY_EQUIPO", sin tocar LECTURA_KEY.
-    const esEquipo = !esAdmin && !!env.LECTURA_KEY_EQUIPO && clave === String(env.LECTURA_KEY_EQUIPO).trim();
+    // Pedido de Tobias (10/12/2026): el Claude del equipo es el mismo que el del depósito, así que la clave del
+    // depósito (DEPOSITO_KEY) también vale como clave del equipo.
+    const esEquipo = !esAdmin && !!clave && [env.LECTURA_KEY_EQUIPO, env.DEPOSITO_KEY].some(k => k && clave === String(k).trim());
     if (!esAdmin && !esEquipo) return resp({ error: 'no autorizado' }, 401);
     if (req.method !== 'GET') return resp({ error: 'solo lectura' }, 405);
     const path = url.searchParams.get('path') || '';
