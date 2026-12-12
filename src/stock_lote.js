@@ -86,14 +86,14 @@ export function makeStockLote({ mlGet, mlPut }) {
 }
 
 const PAGINA = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stock en lote</title><style>
+<title>Cambios de stock ML</title><style>
 body{font:15px Arial,sans-serif;max-width:980px;margin:0 auto;padding:16px;background:#f5f5f5}
 textarea{width:100%;height:160px;font:13px monospace}button{font:inherit;padding:9px 16px;margin:6px 6px 6px 0;border-radius:6px;border:1px solid #888;cursor:pointer;background:#fff}
 .ap{background:#1a73e8;color:#fff;border-color:#1a73e8}.de{background:#fff3e0}
 table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}td,th{border-bottom:1px solid #ddd;padding:5px;text-align:left}
 .err{color:#c62828}.ok{color:#2e7d32}#est{font-weight:bold;margin:8px 0}
 </style></head><body>
-<h2>Cambiar stock en lote</h2>
+<h2>Cambios de stock ML</h2>
 <p>Pegá una línea por publicación o variante: <code>MLA123456;id_variante;stock_nuevo</code> (si no tiene variantes, dejá vacío el medio: <code>MLA123456;;0</code>).</p>
 <textarea id="l"></textarea><br>
 <button onclick="sim()">1. Simular (no cambia nada)</button>

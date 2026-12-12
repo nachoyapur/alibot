@@ -10,7 +10,7 @@
 // en su dominio, les pone la clave por dentro (el usuario nunca la ve) y deja pasar SOLO las rutas de "rutas".
 // clave: 'hermano' usa HERMANO_KEY (ya limitada a estas páginas); 'admin' usa ADMIN_KEY.
 export const PERMISOS = {
-  ml_stock: { grupo: 'ml', nombre: 'Stock ML en lote', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
+  ml_stock: { grupo: 'ml', nombre: 'Cambios de stock ML', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
   ml_precios: { grupo: 'ml', nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
   ml_publicaciones: { grupo: 'ml', nombre: 'Pausar, activar y tipo de publicación', desc: 'Pausar, activar, pasar a Clásica o Premium, sacar cuotas.', listo: true, pagina: '/publicaciones/acciones', rutas: ['/publicaciones/acciones'], clave: 'hermano' },
   ml_duplicar: { grupo: 'ml', nombre: 'Duplicar publicaciones ML', desc: 'Crear una publicación nueva copiando otra, con una variante y sus fotos.', listo: true, pagina: '/publicaciones/nueva', rutas: ['/publicaciones/nueva'], clave: 'hermano' },
