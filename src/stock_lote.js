@@ -46,14 +46,23 @@ export function makeStockLote({ mlGet, mlPut }) {
   }
 
   async function poner(env, item, v, n) {
-    if (v) await mlPut(env, `/items/${item}/variations/${v}`, { available_quantity: n });
-    else await mlPut(env, `/items/${item}`, { available_quantity: n });
+    // Si ML frena por exceso de pedidos (local_rate_limited / 429), espera y reintenta hasta 3 veces.
+    for (let i = 0; ; i++) {
+      try {
+        if (v) return await mlPut(env, `/items/${item}/variations/${v}`, { available_quantity: n });
+        return await mlPut(env, `/items/${item}`, { available_quantity: n });
+      } catch (e) {
+        if (i >= 3 || !/rate_limited|429|too many/i.test(String(e.message || e))) throw e;
+        await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+      }
+    }
   }
 
   async function correr(env, lote, desde, hacia, campo) {
     await tabla(env);
     const r = (await env.DB.prepare('SELECT * FROM stock_lote WHERE lote = ? AND estado = ? LIMIT 40').bind(lote, desde).all()).results || [];
     for (const f of r) {
+      if (f !== r[0]) await new Promise(res => setTimeout(res, 250)); // un respiro entre publicaciones
       try { await poner(env, f.item, f.var, f[campo]); await env.DB.prepare('UPDATE stock_lote SET estado = ?, detalle = ? WHERE lote = ? AND item = ? AND var = ?').bind(hacia, '', lote, f.item, f.var).run(); }
       catch (e) { await env.DB.prepare('UPDATE stock_lote SET detalle = ? WHERE lote = ? AND item = ? AND var = ?').bind(String(e.message || e).slice(0, 150), lote, f.item, f.var).run(); }
     }
