@@ -347,7 +347,7 @@ export function makePreguntas(d) {
       out = await pensar(env, texto, pub.texto);
       // Si pidió algo que esta publicación no tiene, se busca en el catálogo propio y se responde de nuevo.
       const terminos = (Array.isArray(out.buscar) ? out.buscar : []).map(x => String(x).trim()).filter(Boolean).slice(0, 3);
-      if (terminos.length && out.tipo !== 'persona') {
+      if (terminos.length) { // también si iba a una persona: si el diseño está en otra publicación o en Tiendanube, se contesta
         try {
           const enc = await cat.buscar(env, terminos, itemId);
           nota = `Buscó en el catálogo ${terminos.map(t => `"${t}"`).join(', ')}: ${enc.length ? `${enc.length} publicaciones` : 'nada'}.`;

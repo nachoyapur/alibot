@@ -1348,7 +1348,7 @@ async function handleTelegram(update, env) {
 }
 
 const sync = makeSync({ mlGet, mlPut, tnFetch, sendTelegram });
-const stockLote = makeStockLote({ mlGet, mlPut });
+const stockLote = makeStockLote({ mlGet, mlPut, getAccessToken, ML });
 const panel = makePanel({ stockLote, sendTelegram, extra: makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) });
 const preguntas = makePreguntas({ mlGet, mlSend, tg, tnFetch });
 const promos = makePromos({ mlGet, mlSend, sendTelegram });

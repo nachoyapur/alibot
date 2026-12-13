@@ -252,7 +252,7 @@ res = await worker.fetch(new Request('https://x/preguntas/probar?item=MLA1&texto
 ok('/preguntas sin clave', res.status === 401);
 res = await worker.fetch(new Request('https://x/preguntas/links?key=k'), env, ctx);
 const lk = await res.json();
-ok('/preguntas/links', lk.length === 19 && lk.find(l => l.si_piden === 'Vasos sueltos').estado.startsWith('activa') && lk.find(l => l.si_piden.startsWith('Platos de postre')).estado.startsWith('NO'));
+ok('/preguntas/links', lk.length === 20 && lk.find(l => l.si_piden === 'Vasos sueltos').estado.startsWith('activa') && lk.find(l => l.si_piden.startsWith('Platos de postre')).estado.startsWith('NO'));
 
 // 15b. Catálogo propio: se arma, busca, y la respuesta ofrece otras publicaciones
 const cat = preguntas.catalogo;

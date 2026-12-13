@@ -6,7 +6,7 @@
 //   POST /stock/lote/aplicar   ?lote=ID               -> aplica las pendientes de ese lote (de a 40)
 //   POST /stock/lote/deshacer  ?lote=ID               -> vuelve al stock de antes las aplicadas
 
-export function makeStockLote({ mlGet, mlPut }) {
+export function makeStockLote({ mlGet, mlPut, getAccessToken, ML = 'https://api.mercadolibre.com' }) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
   async function tabla(env) {
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS stock_lote (lote TEXT, item TEXT, var TEXT, titulo TEXT, antes INTEGER, despues INTEGER,
@@ -45,7 +45,41 @@ export function makeStockLote({ mlGet, mlPut }) {
     return { lote, filas };
   }
 
+  // Stock del "producto de usuario" (user product) en nuestro depósito. Desde diciembre 2026 en algunas publicaciones
+  // ML acepta el cambio por /items pero no lo aplica (pasó el 12/12 con MLA1134761331 y MLA1229490351): ahí hay que
+  // cambiarlo por /user-products/{id}/stock/type/selling_address con el número de versión (x-version).
+  async function upStock(env, up) {
+    const token = await getAccessToken(env);
+    const r = await fetch(`${ML}/user-products/${up}/stock`, { headers: { Authorization: `Bearer ${token}` } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('ML stock ' + r.status);
+    const loc = (d.locations || []).find(l => l.type === 'selling_address');
+    return { qty: loc ? loc.quantity : null, version: r.headers.get('x-version'), token };
+  }
+  async function verificar(env, item, v, n) {
+    if (!getAccessToken) return;
+    const it = await mlGet(env, `/items/${item}`);
+    const x = v ? (it.variations || []).find(y => String(y.id) === String(v)) : it;
+    const up = x && (x.user_product_id || it.user_product_id);
+    if (!up) return;
+    let s = await upStock(env, up);
+    if (s.qty === n || s.qty === null) return;
+    const r = await fetch(`${ML}/user-products/${up}/stock/type/selling_address`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${s.token}`, 'Content-Type': 'application/json', ...(s.version ? { 'x-version': s.version } : {}) },
+      body: JSON.stringify({ quantity: n }),
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(`ML no tomó el cambio (${e.message || r.status})`); }
+    s = await upStock(env, up);
+    if (s.qty !== n) throw new Error(`ML no tomó el cambio: sigue en ${s.qty}`);
+  }
+
   async function poner(env, item, v, n) {
+    await ponerItem(env, item, v, n);
+    await new Promise(r => setTimeout(r, 400));
+    await verificar(env, item, v, n);
+  }
+
+  async function ponerItem(env, item, v, n) {
     // Si ML frena por exceso de pedidos (local_rate_limited / 429), espera y reintenta hasta 3 veces.
     for (let i = 0; ; i++) {
       try {
