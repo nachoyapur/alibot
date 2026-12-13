@@ -36,7 +36,14 @@ export function makeStockLote({ mlGet, mlPut, getAccessToken, ML = 'https://api.
           if (vs.length) throw new Error('tiene variantes: falta el id de la variante');
           f.antes = it.available_quantity ?? 0; f.titulo = it.title;
         }
-        if (it.shipping && it.shipping.logistic_type === 'fulfillment') throw new Error('está en Full');
+        if (it.shipping && it.shipping.logistic_type === 'fulfillment') {
+          // Full con stock también en nuestro depósito (Full + Flex): se cambia solo esa parte, por el producto de usuario.
+          const x = f.var ? vs.find(y => String(y.id) === f.var) : it;
+          const up = x && (x.user_product_id || it.user_product_id);
+          const s = up && getAccessToken ? await upStock(env, up).catch(() => null) : null;
+          if (!s || s.qty === null) throw new Error('está en Full');
+          f.antes = s.qty; f.detalle = 'en Full: cambia solo el stock de tu depósito';
+        }
         f.estado = 'pendiente';
       } catch (e) { f.estado = 'error'; f.detalle = String(e.message || e).slice(0, 150); f.titulo = f.titulo || f.item; }
       await env.DB.prepare('INSERT OR REPLACE INTO stock_lote (lote, item, var, titulo, antes, despues, estado, detalle, ts) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -74,6 +81,8 @@ export function makeStockLote({ mlGet, mlPut, getAccessToken, ML = 'https://api.
   }
 
   async function poner(env, item, v, n) {
+    const it0 = await mlGet(env, `/items/${item}`);
+    if (it0.shipping && it0.shipping.logistic_type === 'fulfillment') return verificar(env, item, v, n);
     await ponerItem(env, item, v, n);
     await new Promise(r => setTimeout(r, 400));
     await verificar(env, item, v, n);
@@ -101,7 +110,8 @@ export function makeStockLote({ mlGet, mlPut, getAccessToken, ML = 'https://api.
       catch (e) { await env.DB.prepare('UPDATE stock_lote SET detalle = ? WHERE lote = ? AND item = ? AND var = ?').bind(String(e.message || e).slice(0, 150), lote, f.item, f.var).run(); }
     }
     const t = (await env.DB.prepare('SELECT estado, detalle, item, var, titulo, antes, despues FROM stock_lote WHERE lote = ?').bind(lote).all()).results || [];
-    return { hechas: r.length, quedan: t.filter(x => x.estado === desde && !x.detalle).length, filas: t };
+    const nota = d => !d || /^(en Full|comparte)/.test(d);
+    return { hechas: r.length, quedan: t.filter(x => x.estado === desde && nota(x.detalle)).length, filas: t };
   }
 
   async function handle(req, env, url) {
@@ -138,7 +148,7 @@ table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}td,th{b
 const K=new URLSearchParams(location.search).get('key');let lote=null;
 const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const q=(p,b)=>fetch(p+(p.includes('?')?'&':'?')+'key='+encodeURIComponent(K),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json());
-function tabla(f){document.getElementById('t').innerHTML='<table><tr><th>Publicación</th><th>Antes</th><th>Después</th><th>Estado</th></tr>'+f.map(x=>'<tr><td>'+esc(x.titulo)+'<br><small>'+esc(x.item)+(x.var?' v'+esc(x.var):'')+'</small></td><td>'+(x.antes??'')+'</td><td><b>'+x.despues+'</b></td><td class="'+(x.estado==='error'||x.detalle?'err':x.estado==='aplicada'?'ok':'')+'">'+esc(x.estado)+(x.detalle?' · '+esc(x.detalle):'')+'</td></tr>').join('')+'</table>'}
+function tabla(f){document.getElementById('t').innerHTML='<table><tr><th>Publicación</th><th>Antes</th><th>Después</th><th>Estado</th></tr>'+f.map(x=>'<tr><td>'+esc(x.titulo)+'<br><small>'+esc(x.item)+(x.var?' v'+esc(x.var):'')+'</small></td><td>'+(x.antes??'')+'</td><td><b>'+x.despues+'</b></td><td class="'+(x.estado==='error'||(x.detalle&&!/^(en Full|comparte)/.test(x.detalle))?'err':x.estado==='aplicada'?'ok':'')+'">'+esc(x.estado)+(x.detalle?' · '+esc(x.detalle):'')+'</td></tr>').join('')+'</table>'}
 const est=t=>document.getElementById('est').textContent=t;
 async function sim(){est('Leyendo stock actual...');const r=await q('/stock/lote/simular',{lista:document.getElementById('l').value});
  if(r.error){est(r.error);return}lote=r.lote;tabla(r.filas);const ok=r.filas.filter(f=>f.estado==='pendiente').length;
