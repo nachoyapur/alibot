@@ -136,33 +136,53 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   // promo propia o de la campaña de precio libre, que el repaso deja fuera de la zona. Las relámpagos propias se
   // vuelven a cargar solas con las reglas nuevas.
   async function limpiar(env, st) {
-    const L = st.limpieza || (st.limpieza = { i: 0, sacadas: [], errores: [] });
-    const fin = Math.min(PRIORIDAD.length, L.i + 6);
+    if (!st.limpieza || st.limpieza.v !== 2) st.limpieza = { v: 2, i: 0, sacadas: [], bajadas: [], errores: [] }; // v2: relámpagos sin promotion_id, verificado
+    const L = st.limpieza;
+    const enZona = pr => zonasEvitar(null, false).find(([a, b]) => pr >= a && pr <= b);
+    const fin = Math.min(PRIORIDAD.length, L.i + 4);
     for (; L.i < fin; L.i++) {
       const id = PRIORIDAD[L.i];
       let arr;
       try { arr = await mlGet(env, `/seller-promotions/items/${id}?app_version=v2`); } catch (e) { L.errores.push(`${id}: no pude leer sus promos`); continue; }
       for (const p of Array.isArray(arr) ? arr : []) {
-        if (!['started', 'pending'].includes(p.status) || !['SMART', 'MARKETPLACE_CAMPAIGN', 'LIGHTNING'].includes(p.type)) continue;
-        const pr = num(p.price);
-        if (!(pr > 0) || !zonasEvitar(null, false).some(([a, b]) => pr >= a && pr <= b)) continue;
-        const ref = p.ref_id || p.offer_id || '';
-        const q = `promotion_type=${p.type}${p.id ? '&promotion_id=' + p.id : ''}${ref ? '&offer_id=' + encodeURIComponent(ref) : ''}&app_version=v2`;
+        if (!['started', 'pending'].includes(p.status)) continue;
+        const pr = num(p.price), z = pr > 0 && enZona(pr);
+        if (!z) continue;
         const nom = p.name || (p.type === 'LIGHTNING' ? 'relámpago' : p.type);
-        try { await mlSend(env, 'DELETE', `/seller-promotions/items/${id}?${q}`); L.sacadas.push(`${id} ${nom} ${p.status} $${Math.round(pr)}`); }
-        catch (e) { L.errores.push(`${id} ${nom} $${Math.round(pr)}: ${String(e.message || e).slice(0, 80)}`); }
-        await new Promise(z => setTimeout(z, 200));
+        const ref = p.ref_id || p.offer_id || '';
+        try {
+          if (['DEAL', 'SELLER_CAMPAIGN'].includes(p.type)) {
+            // Precio libre: se baja al 999 de abajo del escalón (ML deja bajar), si no pasa el 20%.
+            const orig = num(p.original_price), dn = z[2];
+            if (!(orig > 0) || (orig - dn) / orig * 100 > 20 + 1e-9) { L.errores.push(`${id} ${nom} $${Math.round(pr)}: bajar a ${dn} pasaría el 20%`); continue; }
+            await mlSend(env, 'PUT', `/seller-promotions/items/${id}?app_version=v2`, { promotion_id: p.id, promotion_type: p.type, deal_price: dn });
+            L.bajadas.push(`${id} ${nom} $${Math.round(pr)} → $${dn}`);
+          } else if (['SMART', 'MARKETPLACE_CAMPAIGN', 'LIGHTNING'].includes(p.type)) {
+            const q = p.type === 'LIGHTNING'
+              ? `promotion_type=LIGHTNING${ref ? '&offer_id=' + encodeURIComponent(ref) : ''}&app_version=v2`
+              : `promotion_type=${p.type}${p.id ? '&promotion_id=' + p.id : ''}${ref ? '&offer_id=' + encodeURIComponent(ref) : ''}&app_version=v2`;
+            await mlSend(env, 'DELETE', `/seller-promotions/items/${id}?${q}`);
+            L.sacadas.push(`${id} ${nom} ${p.status} $${Math.round(pr)}`);
+          }
+        } catch (e) { L.errores.push(`${id} ${nom} $${Math.round(pr)}: ${String(e.message || e).slice(0, 80)}`); }
+        await new Promise(z2 => setTimeout(z2, 200));
       }
+      // Control: si después de esto sigue habiendo ofertas en zona, se anota.
+      try {
+        const de = await mlGet(env, `/seller-promotions/items/${id}?app_version=v2`);
+        const quedan = (Array.isArray(de) ? de : []).filter(p => ['started', 'pending'].includes(p.status) && num(p.price) > 0 && enZona(num(p.price)));
+        if (quedan.length) L.errores.push(`${id}: siguen ${quedan.length} ofertas en zona (${[...new Set(quedan.map(p => p.name || p.type))].join(', ')})`);
+      } catch (e) { /* sin control */ }
     }
     if (L.i >= PRIORIDAD.length) L.fin = true;
     await guardar(env, st);
-    return { limpieza: `${L.i} de ${PRIORIDAD.length}`, sacadas: L.sacadas.length, errores: L.errores.length };
+    return { limpieza: `${L.i} de ${PRIORIDAD.length}`, sacadas: L.sacadas.length, bajadas: L.bajadas.length, errores: L.errores.length };
   }
 
   // Una vuelta de la máquina de tandas (un minuto de cron).
   async function tandas(env, st) {
     // La limpieza va entre tandas, nunca con ofertas sacadas esperando volver a ponerse.
-    if (!(st.limpieza && st.limpieza.fin) && !['sacar', 'espera', 'poner'].includes((st.t || {}).fase)) return limpiar(env, st);
+    if (!(st.limpieza && st.limpieza.v === 2 && st.limpieza.fin) && !['sacar', 'espera', 'poner'].includes((st.t || {}).fase)) return limpiar(env, st);
     const T = st.t || (st.t = { fase: 'elegir' });
     const now = Date.now(), DB = env.DB, pausa = ms => new Promise(z => setTimeout(z, ms));
     const filas = async (estado, lim) => (await DB.prepare(`SELECT * FROM promo_cola WHERE corrida = ? AND estado = ? AND item IN (SELECT value FROM json_each(?)) LIMIT ?`)
@@ -246,7 +266,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     }
     if (noEd) L.push(`• En campañas con aporte o relámpago, que ML no deja editar: ${noEd} (${st.noEditables.filter(x => x.n).map(x => `${x.name}: ${x.n}`).join(', ')}). Siguen como estaban hasta que terminen.`);
     if (!st.n.error && !noEd) L.push('• Ninguna: se pudieron editar todas.');
-    if (st.limpieza && st.limpieza.sacadas.length) L.push('', `🧹 Ofertas con aporte de ML o relámpagos sacadas porque dejaban el precio en zona de escalón: ${st.limpieza.sacadas.length}${st.limpieza.errores.length ? ` (no pude sacar ${st.limpieza.errores.length})` : ''}`);
+    if (st.limpieza && (st.limpieza.sacadas.length || (st.limpieza.bajadas || []).length)) L.push('', `🧹 Zona de escalón en las publicaciones prioritarias: ${st.limpieza.sacadas.length} ofertas con aporte o relámpago sacadas, ${(st.limpieza.bajadas || []).length} precios bajados${st.limpieza.errores.length ? `. Problemas: ${st.limpieza.errores.slice(0, 5).join('; ')}` : ''}`);
     L.push('', `${sim ? 'Se subirían' : 'Subidas'} (menos descuento): ${st.n.subir}`, `${sim ? 'Se bajarían' : 'Bajadas'} (estaban en zona de escalón): ${st.n.bajar}`,
       `Sin cambios (ya estaban bien): ${st.n.nada}`, `Promos revisadas: ${st.promos.map(p => p.name).join(', ')}`);
     const t = L.join('\n');
