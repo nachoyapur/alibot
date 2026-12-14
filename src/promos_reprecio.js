@@ -16,6 +16,8 @@ const TANDA = 60;          // publicaciones por tanda (cada una puede estar en v
 const ESPERA_MIN = 5;      // entre sacar y volver a poner
 const PAUSA_MIN = 15;      // entre una tanda y la siguiente
 const OPS_TICK = 40;       // pedidos a ML por minuto como máximo
+// Publicaciones en zona de pérdida según el simulador de costos (hoja 7, 14/12/2026): van primero.
+const PRIORIDAD = 'MLA1875392954,MLA1144986429,MLA1966651972,MLA2141107612,MLA2141068614,MLA2324932359,MLA4244658470,MLA2324932361,MLA2324957535,MLA2324957537,MLA4244658476,MLA4244658474,MLA4244658472,MLA4244658478,MLA4244658480,MLA1997685444,MLA1120922164,MLA1965961062,MLA2324908337,MLA2324908335,MLA4257730454,MLA2324908339,MLA2324908343,MLA2324908341,MLA2324932357,MLA1971316102,MLA2250402972,MLA1968811238,MLA1965884066,MLA1971355728,MLA1971277670,MLA1971251422,MLA3507887332,MLA1572232574,MLA2328308415,MLA4248768164,MLA2328930443,MLA2328930439,MLA4248862930,MLA4073077276,MLA4073077274,MLA4249572182,MLA1997619880,MLA3507567894,MLA3566782448,MLA3566782446,MLA3566237310,MLA1882565685,MLA1882565679,MLA1882426073'.split(',');
 
 export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   const json = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
@@ -137,14 +139,21 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       .bind(st.corrida, estado, JSON.stringify(T.items || []), lim).all()).results || [];
     const marcar = (f, estado, nota) => DB.prepare('UPDATE promo_cola SET estado = ?, intentos = ?, nota = ?, ts = ? WHERE corrida = ? AND promo_id = ? AND item = ?')
       .bind(estado, f.intentos || 0, String(nota || f.nota || '').slice(0, 200), Date.now(), st.corrida, f.promo_id, f.item).run();
+    // Si quedan publicaciones prioritarias sin hacer, no se espera la pausa entre tandas.
+    if (T.fase === 'pausa' && now < T.hasta) {
+      const pr = await DB.prepare("SELECT COUNT(*) n FROM promo_cola WHERE corrida = ? AND estado = 'pend' AND item IN (SELECT value FROM json_each(?))").bind(st.corrida, JSON.stringify(PRIORIDAD)).first();
+      if (pr && pr.n) T.hasta = now;
+    }
     if (T.fase === 'pausa' || T.fase === 'espera') {
       if (now < T.hasta) return { tanda: T.n, fase: T.fase, sigue: new Date(T.hasta - 3 * 3600e3).toISOString().slice(11, 16) };
       T.fase = T.fase === 'pausa' ? 'elegir' : 'poner';
     }
     if (T.fase === 'elegir') {
       // Ofertas que una versión anterior quería "subir por arriba" de la zona de escalón (con menos de 5%): ya no van.
-      await DB.prepare("UPDATE promo_cola SET estado = 'omitida', nota = 'regla vieja (subir por arriba de la zona): no se aplica' WHERE corrida = ? AND estado = 'pend' AND nota LIKE '%subido a%'").bind(st.corrida).run();
-      const its = ((await DB.prepare("SELECT DISTINCT item FROM promo_cola WHERE corrida = ? AND estado = 'pend' LIMIT ?").bind(st.corrida, TANDA).all()).results || []).map(r => r.item);
+      await DB.prepare("UPDATE promo_cola SET estado = 'omitida', nota = 'regla vieja (subir por arriba de la zona con menos de 5%): no se aplica' WHERE corrida = ? AND estado = 'pend' AND nota LIKE '%subido a%' AND CAST(substr(nota, 1, instr(nota, '%') - 1) AS REAL) < 5").bind(st.corrida).run();
+      // Primero las publicaciones en zona de pérdida del simulador de costos (prioridad de Tobias, 14/12/2026).
+      const its = ((await DB.prepare("SELECT item, MAX(CASE WHEN item IN (SELECT value FROM json_each(?)) THEN 1 ELSE 0 END) p FROM promo_cola WHERE corrida = ? AND estado = 'pend' GROUP BY item ORDER BY p DESC LIMIT ?")
+        .bind(JSON.stringify(PRIORIDAD), st.corrida, TANDA).all()).results || []).map(r => r.item);
       if (!its.length) { st.tandasFin = true; st.fin = true; await guardar(env, st); return await cierre(env, st); }
       T.items = its; T.n = (T.n || 0) + 1; T.fase = 'sacar';
     }
