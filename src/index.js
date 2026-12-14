@@ -190,7 +190,7 @@ export default {
             || path.startsWith('/promos/') || path.startsWith('/publicaciones/') || path.startsWith('/publicidad/') || path.startsWith('/ventas/'));
         // Solo lectura para Claude (5/12/2026): ver el estado del bot de preguntas y probar respuestas sin publicar nada.
         const lecturaOk = !!env.LECTURA_KEY && req.headers.get('x-clave') === env.LECTURA_KEY
-          && ['/preguntas/estado', '/preguntas/faltantes', '/preguntas/probar'].includes(path);
+          && ['/preguntas/estado', '/preguntas/faltantes', '/preguntas/probar', '/promos/reprecio/estado'].includes(path);
         if (!hermanoOk && !lecturaOk && (!env.ADMIN_KEY || k !== env.ADMIN_KEY)) {
           return new Response('no autorizado', { status: 401 });
         }
@@ -430,7 +430,7 @@ export default {
         catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
       }
       if (path === '/promos/campana') return json(await promosApi.campana(env, url.searchParams.get('id') || ''));
-      if (path === '/promos/reprecio' || path === '/promos/reprecio/paso') return promosReprecio.handle(req, env, url);
+      if (path === '/promos/reprecio' || path.startsWith('/promos/reprecio/')) return promosReprecio.handle(req, env, url);
       if (path === '/promos/estado') return json(await promos.estado(env));
       if (path === '/promos/simular' || path === '/promos/correr') {
         return new Response(promos.page(url.searchParams.get('key'), path === '/promos/correr' ? 'on' : 'simular'), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });

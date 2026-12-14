@@ -120,6 +120,16 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     const p = url.pathname;
     if (p === '/promos/reprecio') return new Response(PAGINA, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     try {
+      if (p === '/promos/reprecio/estado') {
+        await tablas(env);
+        const st = await leer(env);
+        const tot = (await env.DB.prepare('SELECT accion, resultado, COUNT(*) n FROM promo_reprecio WHERE corrida = ? GROUP BY accion, resultado').bind(st ? st.corrida : '').all()).results;
+        const err = (await env.DB.prepare("SELECT promo, item, antes, despues, nota FROM promo_reprecio WHERE corrida = ? AND resultado = 'error' LIMIT 15").bind(st ? st.corrida : '').all()).results;
+        const hecho = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'reprecio_auto'").first();
+        const est = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'estado'").first();
+        let carga = null; try { const e = JSON.parse(est.v); carga = { fase: e.fase, dia: e.dia, inicio: e.inicio, esperaHasta: e.esperaHasta || null }; } catch (e) {}
+        return json({ fecha: env.REPRECIO_FECHA || null, auto_hecho: hecho ? hecho.v : null, carga_de_promos: carga, estado: st && { ...st, errs: undefined }, totales: tot, errores: err });
+      }
       if (p === '/promos/reprecio/paso') return json(await paso(env, url.searchParams.get('modo') === 'aplicar' ? 'aplicar' : 'simular', url.searchParams.get('nuevo') === '1'));
       return json({ error: 'ruta desconocida' });
     } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
