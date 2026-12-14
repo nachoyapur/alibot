@@ -1,14 +1,13 @@
 // promos_reprecio.js: aplica las reglas nuevas de descuento (14/12/2026) a lo que YA está cargado.
 // La corrida diaria solo suma publicaciones nuevas; esta página recorre lo que ya tiene precio en la promo propia
 // y en las campañas de ML de precio libre (DEAL), y corrige el precio final:
-//   - si con la regla nueva queda con MENOS descuento (5% general, 10% platos de sitio), lo sube;
+//   - si con la regla nueva queda con MENOS descuento (5% general, 15–18% platos de sitio), lo sube;
 //   - si hoy está en una zona de escalón de ML (pierde plata por costo fijo o envío gratis), lo baja al 999 de abajo;
 //   - si hoy ya tiene menos descuento que la regla nueva, no lo toca.
 // /promos/reprecio (página) -> /promos/reprecio/paso?modo=simular|aplicar&nuevo=1
 // Guarda cada cambio en D1 (tabla promo_reprecio) con el precio de antes, para poder volver atrás.
-import { precioPromo, pesoFacturable, esServilleta, esPlato, zonasEvitar } from './promos.js';
+import { precioPromo, pesoFacturable, esServilleta, esPlato, zonasEvitar, PCT, PCT_PLATO } from './promos.js';
 
-const PCT = 5, PCT_PLATO = 10;
 const POR_PASO = 50;
 
 export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
@@ -85,7 +84,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
 
   async function cierre(env, st) {
     const sim = st.modo !== 'aplicar';
-    const t = `💲 <b>Reglas nuevas de descuento ${sim ? '(SIMULACIÓN, no se cambió nada)' : 'aplicadas'}</b>\n5% general, 10% platos de sitio, 499/999 y sin caer en escalones de ML.\n`
+    const t = `💲 <b>Reglas nuevas de descuento ${sim ? '(SIMULACIÓN, no se cambió nada)' : 'aplicadas'}</b>\n5% general, 15–18% platos de sitio, 499/999 y sin caer en escalones de ML.\n`
       + `• ${sim ? 'Se subirían' : 'Subidas'} (menos descuento): ${st.n.subir}\n• ${sim ? 'Se bajarían' : 'Bajadas'} (estaban en zona de escalón): ${st.n.bajar}\n`
       + `• Sin cambios: ${st.n.nada}${st.n.error ? `\n• Errores de ML: ${st.n.error}` : ''}\nPromos revisadas: ${st.promos.map(p => p.name).join(', ')}`;
     if (!st.avisado) { st.avisado = true; await guardar(env, st); await sendTelegram(env, t, {}, String(env.PROMOS_CHAT_ID || '').trim() || null).catch(() => {}); }
@@ -111,7 +110,7 @@ button.ap{background:#1f7a3e;color:#fff;border-color:#1f7a3e}table{border-collap
 td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}#est{margin:10px 0;font-weight:600}.sub{color:#1f7a3e}.baj{color:#b8860b}.err{color:#c0392b}
 </style></head><body>
 <h2>Reglas nuevas de descuento (promo propia y campañas de precio libre)</h2>
-<p>Recorre lo que ya está cargado y lo pasa a la regla nueva: <b>5% general, 10% platos de sitio</b>, precio terminado en 499/999 y sin quedar en una zona de escalón de ML (costo fijo de $15.000 y $24.000, envío gratis de $33.000 y $50.000). Si hoy una publicación ya tiene menos descuento, no se toca.</p>
+<p>Recorre lo que ya está cargado y lo pasa a la regla nueva: <b>5% general, 15–18% platos de sitio</b>, precio terminado en 499/999 y sin quedar en una zona de escalón de ML (costo fijo de $15.000 y $24.000, envío gratis de $33.000 y $50.000). Si hoy una publicación ya tiene menos descuento, no se toca.</p>
 <p>1. <b>Simular</b> primero (no cambia nada) y revisar. 2. <b>Aplicar</b> cambia los precios en ML. Dejá la pestaña abierta hasta que termine.</p>
 <button onclick="correr('simular')">1. Simular</button><button class="ap" onclick="correr('aplicar')">2. Aplicar</button>
 <div id="est"></div><table id="t"><tr><th>Promo</th><th>Publicación</th><th>Lista</th><th>Hoy</th><th>Nuevo</th><th>Qué</th><th>Nota</th></tr></table>

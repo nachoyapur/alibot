@@ -23,7 +23,7 @@ const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log(`${cond
 const P = { id: 'P-1', name: 'Día de la Madre' };
 const PDS = { title: 'Plato de sitio x20' }; // tope 15% en aportes y relámpago (14/12/2026)
 let x = decidir('DEAL', { original_price: 65999, min_discounted_price: 13199.8, max_discounted_price: 62699.05 }, P, { title: 'Modelo Ondas', family_name: 'Platos De Sitio + Porta Servilletas X100' });
-ok('plato de sitio por familia va al 10% (desde 14/12), redondeado a 499/999', x.sumar && x.redondo && x.precio === 58999 && x.plato, JSON.stringify(x.body));
+ok('plato de sitio por familia va al 15–18% (desde 14/12), redondeado a 499/999', x.sumar && x.redondo && x.precio === 55999 && x.plato, JSON.stringify(x.body));
 x = decidir('DEAL', { original_price: 99000, min_discounted_price: 19800, max_discounted_price: 94050 }, P, { title: 'Caja Servilletas Kraft' });
 ok('el resto va al 5% (desde 14/12), redondeado a 499/999', x.sumar && x.redondo && x.precio === 93999 && x.body.deal_price === 93999 && x.body.promotion_type === 'DEAL');
 ok('detecta "plato de sitio" con mayúsculas, plural y acentos', esPlato('PLATO DE SITIO x20') && esPlato('Set Platos  de  Sitio') && esPlato('', 'pláto de sitio') && !esPlato('Plato pastel sitio web') && !esPlato('Platos doble borde'));
@@ -203,7 +203,7 @@ ok('cada paso entra en el límite del plan gratis', c.maxPed <= 44, `máximo ${c
 ok('lee las dos páginas de propuestas y deja afuera promos vencidas', (n.sim || 0) + (n.skip || 0) + (n.error || 0) === 72 && !n.pend, JSON.stringify(n));
 ok('simula 68 y deja 4 afuera', n.sim === 68 && n.skip === 4, JSON.stringify(n));
 ok('manda el resumen al chat de promos, marcado como simulación', tgs.length === 1 && tgs[0].chat_id === '77' && /SIMULACIÓN/.test(tgs[0].text) && /Se sumarían: 68/.test(tgs[0].text));
-ok('el resumen cuenta los platos de sitio', /Día de la Madre: 58 \(2 al 10% por plato de sitio\)/.test(tgs[0].text));
+ok('el resumen cuenta los platos de sitio', /Día de la Madre: 58 \(2 al 15–18% por plato de sitio\)/.test(tgs[0].text));
 ok('el resumen nombra los tipos que no toca', /Precios competitivos \(PRICE_MATCHING\)/.test(tgs[0].text));
 console.log('\n' + tgs[0].text + '\n');
 r = await promos.tick(env);
@@ -227,7 +227,7 @@ ok('aporte que cambió a 20% justo antes de aceptarlo: no se manda', !posts.some
 ok('si ML la carga más barata que lo leído, avisa', /OJO: ML cargó MLA3006/.test(tgs[0].text) && /Cargadas con un precio distinto al leído: 1/.test(tgs[0].text));
 const de = id => posts.filter(p => p.item === id);
 ok('5% en campaña de ML (redondeado a 9.499)', de('MLA1005')[0].deal_price === 9499 && de('MLA1005')[0].promotion_id === 'P-D1' && de('MLA1005')[0].promotion_type === 'DEAL');
-ok('10% en plato de sitio (título y familia)', de('MLA1000')[0].deal_price === 8999 && de('MLA1001')[0].deal_price === 8999);
+ok('15% en plato de sitio (título y familia)', de('MLA1000')[0].deal_price === 8499 && de('MLA1001')[0].deal_price === 8499);
 ok('promo propia al 5% (redondeado a 93.999)', de('MLA2000')[0].deal_price === 93999 && de('MLA2000')[0].promotion_type === 'SELLER_CAMPAIGN' && de('MLA2000')[0].promotion_id === 'C-MLA1663641');
 ok('fuera de rango y precio fijo no se mandan', !de('MLA1002').length && !de('MLA1003').length);
 ok('aporte: acepta con el identificador de la propuesta', de('MLA3000')[0].offer_id === 'CANDIDATE-MLA3000-1' && de('MLA3000')[0].promotion_type === 'SMART' && de('MLA3004').length === 1);

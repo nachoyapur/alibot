@@ -2,8 +2,8 @@
 //
 // Reglas de Tobias:
 //   - A todas las publicaciones activas que ML acepte, con 5 unidades.
-//   - Descuento entre 10% y 15%; si el título o la familia dicen "plato(s) de sitio", entre 15% y 20%.
-//     Se prueba primero con el mínimo (10% o 15%); si ML rechaza el precio, se prueba una vez con el máximo (15% o 20%).
+//   - Descuento entre 5% y 12%; si el título o la familia dicen "plato(s) de sitio", entre 15% y 18% (14/12/2026).
+//     Se prueba primero con el mínimo (5% o 15%); si ML rechaza el precio, se prueba una vez con el máximo (12% o 18%).
 //   - Cada día carga las dos franjas (0 a 12 y 12 a 24) del día siguiente. A mano se puede cargar otra fecha (?fecha=).
 // Probado el 4/11/2026: POST /seller-promotions/items/{id}?app_version=v2 con
 //   {promotion_type:"LIGHTNING", deal_price, stock, start_date:"AAAA-MM-DDT12:00:00", finish_date:"AAAA-MM-DDT00:00:00"}
@@ -12,12 +12,12 @@
 // Corre en el cron de la mañana después de las promos y del reporte de publicidad. RELAMPAGO_MODE = "on" | "off".
 // Páginas (con ?key=): /promos/relampagos (estado y botón para avanzar a mano), /promos/relampagos/paso
 
-import { precioRedondo } from './promos.js';
+import { precioRedondo, zonasEvitar } from './promos.js';
 
 const KV_KEY = 'relp_estado';
 const POR_PASO = 30;          // pedidos a ML por paso (el plan gratis corta en 50)
 const STOCK = 5;
-const RANGO = { normal: [10, 15], plato: [15, 20] };
+const RANGO = { normal: [5, 12], plato: [15, 18] }; // antes 10–15 y 15–20 (Tobias, 14/12/2026)
 const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ');
@@ -95,7 +95,15 @@ export function makeRelampagoPropias(d) {
       // Primero un precio terminado en 499/999 dentro de la banda (Tobias, 10/11/2026); si no hay o ML lo
       // rechaza por precio, el de siempre: lo y después hi.
       const red = precioRedondo(lista, lo, hi);
-      const intentos = (red ? [['r', red]] : []).concat([[lo, Math.ceil(lista * (100 - lo)) / 100], [hi, Math.ceil(lista * (100 - hi)) / 100]]);
+      // Zonas de escalón de ML (14/12/2026): si el precio cae en una, se usa el 999 justo debajo del escalón,
+      // siempre que no pase el descuento máximo; si lo pasa, ese precio no se prueba.
+      const fueraZona = ([pct, precio]) => {
+        const z = zonasEvitar(null, false).find(([a, b]) => precio >= a && precio <= b);
+        if (!z) return [pct, precio];
+        return (lista - z[2]) / lista * 100 <= hi + 1e-9 ? [pct, z[2]] : null;
+      };
+      const intentos = (red ? [['r', red]] : []).concat([[lo, Math.ceil(lista * (100 - lo)) / 100], [hi, Math.ceil(lista * (100 - hi)) / 100]])
+        .map(fueraZona).filter(Boolean);
       for (const [pct, precio] of intentos) {
         try {
           if (pedidos) await new Promise(z => setTimeout(z, 250));
@@ -117,7 +125,7 @@ export function makeRelampagoPropias(d) {
     if (st.fase === 'resumen') {
       const L = [`⚡ <b>Relámpago propias ${st.fecha.slice(8, 10)}/${st.fecha.slice(5, 7)}</b>`, '',
         `0 a 12: ${st.ok[0]} · 12 a 24: ${st.ok[1]}`,
-        `Con el descuento más alto (15% o 20% en platos de sitio): ${st.subio}`,
+        `Con el descuento más alto (12%, o 18% en platos de sitio): ${st.subio}`,
         `Con precio terminado en 499/999: ${st.redondo || 0}`,
         st.ya ? `Ya tenían relámpago en esa franja: ${st.ya}` : '',
         `Publicaciones activas revisadas: ${st.items.length} (salteadas por stock menor a ${STOCK} u otro motivo: ${st.saltadas})`].filter(Boolean);

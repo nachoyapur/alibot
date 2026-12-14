@@ -38,8 +38,9 @@ const BAJA_MAX = 12;      // ajustes de precio: % máximo que se puede bajar el 
 const RESERVA = 3;        // lo que se guarda para cerrar el paso
 const MAX_PROPIO = 15;    // % máximo a cargo del vendedor (platos de sitio e individuales)
 const MAX_PROPIO_RESTO = 10; // % máximo a cargo propio en el resto (simulador de costos, 14/12/2026)
-const PCT = 5;            // % en campañas de precio libre (antes 10; baja del 14/12/2026)
-const PCT_PLATO = 10;     // % si es plato de sitio (antes 15)
+export const PCT = 5;            // % en campañas de precio libre (antes 10; baja del 14/12/2026)
+export const PCT_PLATO = 15;     // % si es plato de sitio: entre 15% y 18% (Tobias, 14/12/2026)
+const PLATO_TOPE_REDONDO = 18;   // platos de sitio: el redondeo a 499/999 no pasa de 18%
 const TOPE_REDONDO = 15;  // redondeo a 499/999: el descuento no pasa de esto (20 en platos de sitio)
 const PLATO_MAX = 20;     // platos de sitio en promos de precio libre: pueden bajar hasta 20% para quedar en 499/999 (Tobias, 10/11/2026)
 const HORA_UTC = 10 * 60;        // 7:00 de Buenos Aires (antes 8:10; cambio del 2/11/2026)
@@ -121,7 +122,7 @@ export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = fal
   if (!(orig > 0)) return null;
   const t = orig * (100 - pct) / 100;
   let c = Math.floor((t - 499) / 500) * 500 + 499, nota = '';
-  const tope = plato ? PLATO_MAX : TOPE_REDONDO;
+  const tope = plato ? PLATO_TOPE_REDONDO : TOPE_REDONDO;
   if (c < 499 || (orig - c) / orig * 100 > tope + 1e-9) { c = Math.floor(t); nota = 'sin redondear'; }
   for (const [a, b, dn] of zonasEvitar(pesoG, serv)) if (c >= a && c <= b) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; break; }
   if (mx !== null && mx > 0 && c > mx) return { precio: null, nota: 'fuera del rango de ML' };
@@ -290,7 +291,7 @@ export function armarResumen(st, filas) {
     const o = porPromo.get(k) || { n: 0, pl: 0 };
     o.n += f.n; o.pl += f.pl || 0; porPromo.set(k, o);
   }
-  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 10% por plato de sitio)` : ''}`);
+  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 15–18% por plato de sitio)` : ''}`);
   const mx = cl => Math.max(0, ...hechas.filter(f => f.clase === cl).map(f => f.mx || 0));
   if (hechas.some(f => f.clase === 'aporte' || f.clase === 'relampago')) {
     L.push(`Parte propia máxima: aportes ${coma(mx('aporte'))}%, relámpago ${coma(mx('relampago'))}%`);
