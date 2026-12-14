@@ -36,9 +36,11 @@ import { LISTAS } from './promos_ajustes.js';
 const TOPE = 40;          // pedidos (ML + base) por paso
 const BAJA_MAX = 12;      // ajustes de precio: % máximo que se puede bajar el precio de hoy
 const RESERVA = 3;        // lo que se guarda para cerrar el paso
-const MAX_PROPIO = 15;    // % máximo a cargo del vendedor
-const PCT = 10;           // % en campañas de precio libre
-const PCT_PLATO = 15;     // % si es plato de sitio
+const MAX_PROPIO = 15;    // % máximo a cargo del vendedor (platos de sitio e individuales)
+const MAX_PROPIO_RESTO = 10; // % máximo a cargo propio en el resto (simulador de costos, 14/12/2026)
+const PCT = 5;            // % en campañas de precio libre (antes 10; baja del 14/12/2026)
+const PCT_PLATO = 10;     // % si es plato de sitio (antes 15)
+const TOPE_REDONDO = 15;  // redondeo a 499/999: el descuento no pasa de esto (20 en platos de sitio)
 const PLATO_MAX = 20;     // platos de sitio en promos de precio libre: pueden bajar hasta 20% para quedar en 499/999 (Tobias, 10/11/2026)
 const HORA_UTC = 10 * 60;        // 7:00 de Buenos Aires (antes 8:10; cambio del 2/11/2026)
 const ESPERA_MIN = 30;           // si ML falla seguido, espera esto y sigue (en vez de cortar)
@@ -95,8 +97,43 @@ export function precioRedondo(orig, lo, hi, mn = null, mx = null) {
   return null;
 }
 
+// Escalones de ML (simulador de costos, 14/12/2026, montos con IVA): si el precio final cae en una de estas zonas
+// ganamos menos que justo debajo del escalón, así que se baja al 999 de abajo. Dependen del peso que cobra ML.
+const Z_ENVIO = [[300, 36620], [500, 37405], [1000, 38712], [2000, 39365], [3000, 40149], [5000, 42633], [10000, 45247]];
+const Z_ENVIO2 = [[1000, 50652], [3000, 50913], [5000, 51436], [10000, 51828]];
+export function zonasEvitar(pesoG, serv) {
+  const w = pesoG > 0 ? pesoG : 2000; // sin peso cargado: 2 kg (lo típico en platos de sitio, individuales y vajilla)
+  const de = arr => (arr.find(x => w <= x[0]) || arr[arr.length - 1])[1];
+  return [[15000, serv ? 16813 : 16849, 14999], [24000, serv ? 24745 : 24760, 23999], [33000, de(Z_ENVIO), 32999], [50000, de(Z_ENVIO2), 49999]];
+}
+// Peso que cobra ML (g): el mayor entre el real y el volumétrico (l×a×h / 4.000), de shipping.dimensions "LxAxH,peso".
+export function pesoFacturable(it) {
+  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(String(it && it.shipping && it.shipping.dimensions || '').trim());
+  if (!m) return null;
+  return Math.max(Number(m[4]), Number(m[1]) * Number(m[2]) * Number(m[3]) / 4000 * 1000);
+}
+export const esServilleta = it => /^MLA413649$/.test(String(it && it.category_id || '')) || /\bservilletas?\b/.test(norm(it && it.title)) && !/\b(plato|individual|mantel|set)\b/.test(norm(it && it.title));
+export const esIndividual = (...t) => t.some(x => /\bindividual(es)?\b/.test(norm(x)));
+
+// Precio final de la promo propia (reglas del 14/12/2026): lista − pct, redondeado hacia abajo al 499/999 y, si cae
+// en una zona a evitar, al 999 de debajo del escalón. Si el redondeo pasa el tope (precios chicos), queda sin redondear.
+export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = false, mn = null, mx = null } = {}) {
+  if (!(orig > 0)) return null;
+  const t = orig * (100 - pct) / 100;
+  let c = Math.floor((t - 499) / 500) * 500 + 499, nota = '';
+  const tope = plato ? PLATO_MAX : TOPE_REDONDO;
+  if (c < 499 || (orig - c) / orig * 100 > tope + 1e-9) { c = Math.floor(t); nota = 'sin redondear'; }
+  for (const [a, b, dn] of zonasEvitar(pesoG, serv)) if (c >= a && c <= b) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; break; }
+  if (mx !== null && mx > 0 && c > mx) return { precio: null, nota: 'fuera del rango de ML' };
+  if (mn !== null && mn > 0 && c < mn) return { precio: null, nota: 'fuera del rango de ML' };
+  return { precio: c, pct: r2((orig - c) / orig * 100), nota };
+}
+
 export const esPlato = (...textos) => textos.some(t => /\bplatos? de sitio\b/.test(norm(t)));
 
+// Tope de la parte propia en campañas con aporte y relámpago (14/12/2026): 15% en platos de sitio e individuales,
+// 10% en el resto. Sin datos de la publicación, el tope más bajo.
+const topePropio = info => (info && (esPlato(info.title, info.family_name) || esIndividual(info.title, info.family_name)) ? MAX_PROPIO : MAX_PROPIO_RESTO);
 const claseAporte = (c, promo) => (c.stock || /relampago/.test(norm(promo && promo.name)) ? 'relampago' : 'aporte');
 const refDe = c => String(c.offer_id || c.ref_id || c.start_date || '');
 const saltar = (clase, motivo, extra = {}) => ({ sumar: false, clase, motivo, ...extra });
@@ -136,11 +173,10 @@ export function decidir(tipo, c, promo, info) {
     const plato = esPlato(info.title, info.family_name);
     const pct0 = plato ? PCT_PLATO : PCT;
     const mn = num(c.min_discounted_price), mx = num(c.max_discounted_price);
-    // Primero un precio terminado en 499/999 entre el % de la regla y el 15% propio máximo (20% en platos de sitio).
-    const red = precioRedondo(orig, pct0, plato ? PLATO_MAX : Math.max(pct0, MAX_PROPIO), mn, mx);
-    if (red) {
-      const pR = r2((orig - red) / orig * 100);
-      return { sumar: true, clase: 'precio', pct: pR, plato, precio: red, redondo: true, body: { promotion_id: promo.id, promotion_type: tipo, deal_price: red } };
+    // Reglas del 14/12/2026: 5% (10% platos de sitio), 499/999 hacia abajo y sin caer en zonas de escalón de ML.
+    const pp = precioPromo(orig, pct0, { pesoG: pesoFacturable(info), serv: esServilleta(info), plato, mn, mx });
+    if (pp && pp.precio) {
+      return { sumar: true, clase: 'precio', pct: pp.pct, plato, precio: pp.precio, redondo: !pp.nota, body: { promotion_id: promo.id, promotion_type: tipo, deal_price: pp.precio } };
     }
     const pct = pct0;
     const precio = r2(orig * (100 - pct) / 100);
@@ -168,7 +204,8 @@ export function decidir(tipo, c, promo, info) {
     if ('start_date' in c && !c.start_date) return saltar(clase, 'relámpago con aporte: ML no deja aceptarla por API, se hace desde la página');
     const p = parteAporte(c, promo);
     if (!p) return saltar(clase, 'ML no informa la parte a cargo del vendedor');
-    if (p.parte > MAX_PROPIO + 1e-9) return saltar(clase, p.porPrecio ? 'supera 15% propio (calculado con los precios)' : 'supera 15% propio', { pct: r2(p.parte) });
+    const cap = topePropio(info);
+    if (p.parte > cap + 1e-9) return saltar(clase, p.porPrecio ? `supera ${cap}% propio (calculado con los precios)` : `supera ${cap}% propio`, { pct: r2(p.parte) });
     const body = { promotion_id: promo.id, promotion_type: tipo };
     const ref = String(c.offer_id || c.ref_id || '');
     if (ref) body.offer_id = ref;
@@ -183,11 +220,12 @@ export function decidir(tipo, c, promo, info) {
     if (!(mx > 0)) return saltar('relampago', 'ML no informa el precio tope');
     if (mx > orig) return saltar('relampago', 'el precio tope es mayor al de lista');
     let parte = (orig - mx) / orig * 100;
-    if (parte > MAX_PROPIO + 1e-9) return saltar('relampago', 'supera 15% propio', { pct: r2(parte), precio: mx });
+    const cap = topePropio(info);
+    if (parte > cap + 1e-9) return saltar('relampago', `supera ${cap}% propio`, { pct: r2(parte), precio: mx });
     const st = c.stock && num(c.stock.min);
     if (!(st > 0)) return saltar('relampago', 'ML no informa las unidades mínimas', { pct: r2(parte), precio: mx });
     // Precio terminado en 499/999 por debajo del tope de ML, sin pasar el 15% propio (Tobias, 10/11/2026).
-    const red = precioRedondo(orig, Math.max(parte, 0), MAX_PROPIO, num(c.min_discounted_price), mx);
+    const red = precioRedondo(orig, Math.max(parte, 0), cap, num(c.min_discounted_price), mx);
     const precioR = red || mx;
     if (red) parte = (orig - red) / orig * 100;
     const body = { promotion_id: promo.id, promotion_type: tipo, deal_price: precioR, stock: st };
@@ -252,7 +290,7 @@ export function armarResumen(st, filas) {
     const o = porPromo.get(k) || { n: 0, pl: 0 };
     o.n += f.n; o.pl += f.pl || 0; porPromo.set(k, o);
   }
-  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 15% por plato de sitio)` : ''}`);
+  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 10% por plato de sitio)` : ''}`);
   const mx = cl => Math.max(0, ...hechas.filter(f => f.clase === cl).map(f => f.mx || 0));
   if (hechas.some(f => f.clase === 'aporte' || f.clase === 'relampago')) {
     L.push(`Parte propia máxima: aportes ${coma(mx('aporte'))}%, relámpago ${coma(mx('relampago'))}%`);
@@ -290,7 +328,7 @@ export function armarResumen(st, filas) {
   if (cb && cb.filas && cb.filas.length) {
     const tot = cb.total || 0, pc = n => tot ? ` (${coma(100 * n / tot)}%)` : '';
     L.push('', `📊 <b>Publicaciones con la promo activa</b>${tot ? ` (de ${tot} activas)` : ''}`);
-    L.push('<i>Elegibles = con la promo + propuestas sin sumar. Entre las sin sumar están también las que las reglas dejan afuera (más de 15% propio).</i>');
+    L.push('<i>Elegibles = con la promo + propuestas sin sumar. Entre las sin sumar están también las que las reglas dejan afuera (parte propia de más de 15% en platos de sitio e individuales, o de más de 10% en el resto).</i>');
     for (const f of [...cb.filas].sort((a, b) => (b.activas || 0) - (a.activas || 0))) {
       if (f.error) { L.push(`• ${esc(f.nombre)}: no pude contar`); continue; }
       const eleg = (f.activas || 0) + (f.propuestas || 0);
@@ -469,7 +507,7 @@ export function makePromos(d) {
 
       // Títulos (y familia) de las publicaciones de campañas de precio libre.
       const info = new Map();
-      const ids = [...new Set(filas.filter(f => f.tipo === 'DEAL' || f.tipo === 'SELLER_CAMPAIGN').map(f => f.item))];
+      const ids = [...new Set(filas.map(f => f.item))]; // todas: el tope de aporte/relámpago depende de la familia (14/12/2026)
       for (let i = 0; i < ids.length; i += 20) {
         try {
           const r = await get(c, `/items?ids=${ids.slice(i, i + 20).join(',')}&attributes=id,title,family_name`);
@@ -526,7 +564,7 @@ export function makePromos(d) {
         }
 
         // Último control antes de escribir: nunca más de 15% a cargo propio (20% en platos de sitio de precio libre, 10/11/2026).
-        if (!(dcs.pct <= (dcs.clase === 'precio' && dcs.plato ? PLATO_MAX : MAX_PROPIO) + 1e-9)) { anotar(f, 'skip', dcs, 'supera 15% propio'); st.hechas++; continue; }
+        if (!(dcs.pct <= (dcs.clase === 'precio' ? PLATO_MAX : MAX_PROPIO) + 1e-9)) { anotar(f, 'skip', dcs, `supera ${dcs.clase === 'precio' ? PLATO_MAX : MAX_PROPIO}% propio`); st.hechas++; continue; }
         if (posts) await pausa(300);
         posts++;
         let err = null, resp = null;

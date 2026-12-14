@@ -50,6 +50,7 @@ import * as titulos from './titulos.js';
 import { makeSync } from './sync.js';
 import { makePreguntas } from './preguntas.js';
 import { makePromos } from './promos.js';
+import { makePromosReprecio } from './promos_reprecio.js';
 import { makePublicidad } from './publicidad.js';
 import { makePublicidadMetricas } from './publicidad_metricas.js';
 import { makePublicidadPausar } from './publicidad_pausar.js';
@@ -429,6 +430,7 @@ export default {
         catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
       }
       if (path === '/promos/campana') return json(await promosApi.campana(env, url.searchParams.get('id') || ''));
+      if (path === '/promos/reprecio' || path === '/promos/reprecio/paso') return promosReprecio.handle(req, env, url);
       if (path === '/promos/estado') return json(await promos.estado(env));
       if (path === '/promos/simular' || path === '/promos/correr') {
         return new Response(promos.page(url.searchParams.get('key'), path === '/promos/correr' ? 'on' : 'simular'), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -1352,6 +1354,7 @@ const stockLote = makeStockLote({ mlGet, mlPut, getAccessToken, ML });
 const panel = makePanel({ stockLote, sendTelegram, extra: makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) });
 const preguntas = makePreguntas({ mlGet, mlSend, tg, tnFetch });
 const promos = makePromos({ mlGet, mlSend, sendTelegram });
+const promosReprecio = makePromosReprecio({ mlGet, mlSend, sendTelegram });
 const cuotas = makePublicacionesCuotas({ mlGet });
 const exportar = makePublicacionesExportar({ mlGet });
 const familias = makePublicacionesFamilias({ mlGet });

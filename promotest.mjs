@@ -21,10 +21,11 @@ const ok = (name, cond, extra = '') => { if (!cond) fails++; console.log(`${cond
 
 // ------------------------------------------------------------ reglas sueltas
 const P = { id: 'P-1', name: 'Día de la Madre' };
+const PDS = { title: 'Plato de sitio x20' }; // tope 15% en aportes y relámpago (14/12/2026)
 let x = decidir('DEAL', { original_price: 65999, min_discounted_price: 13199.8, max_discounted_price: 62699.05 }, P, { title: 'Modelo Ondas', family_name: 'Platos De Sitio + Porta Servilletas X100' });
-ok('plato de sitio por familia va al 15%, redondeado a 499/999 hasta 20%', x.sumar && x.redondo && x.precio === 55999 && x.plato, JSON.stringify(x.body));
+ok('plato de sitio por familia va al 10% (desde 14/12), redondeado a 499/999', x.sumar && x.redondo && x.precio === 58999 && x.plato, JSON.stringify(x.body));
 x = decidir('DEAL', { original_price: 99000, min_discounted_price: 19800, max_discounted_price: 94050 }, P, { title: 'Caja Servilletas Kraft' });
-ok('el resto va al 10%, redondeado a 499/999 dentro de la banda', x.sumar && x.redondo && x.precio === 88999 && x.body.deal_price === 88999 && x.body.promotion_type === 'DEAL');
+ok('el resto va al 5% (desde 14/12), redondeado a 499/999', x.sumar && x.redondo && x.precio === 93999 && x.body.deal_price === 93999 && x.body.promotion_type === 'DEAL');
 ok('detecta "plato de sitio" con mayúsculas, plural y acentos', esPlato('PLATO DE SITIO x20') && esPlato('Set Platos  de  Sitio') && esPlato('', 'pláto de sitio') && !esPlato('Plato pastel sitio web') && !esPlato('Platos doble borde'));
 x = decidir('DEAL', { original_price: 10000, min_discounted_price: 2000, max_discounted_price: 8000 }, P, { title: 'Vasos' });
 ok('fuera de rango no se suma', !x.sumar && x.motivo === 'fuera del rango de ML');
@@ -33,31 +34,31 @@ ok('precio no editable no se suma', !x.sumar);
 x = decidir('SELLER_CAMPAIGN', { original_price: 10000 }, P, null);
 ok('sin título no adivina el porcentaje', !x.sumar && x.error);
 const S = { id: 'P-S', name: 'Con aporte de Mercado Libre' };
-x = decidir('SMART', { original_price: 65999, price: 55239.32, seller_percentage: 12.5, meli_percentage: 3.8, offer_id: 'CANDIDATE-1' }, S);
+x = decidir('SMART', { original_price: 65999, price: 55239.32, seller_percentage: 12.5, meli_percentage: 3.8, offer_id: 'CANDIDATE-1' }, S, PDS);
 ok('aporte con 12,5% propio se acepta', x.sumar && x.clase === 'aporte' && x.body.offer_id === 'CANDIDATE-1' && !('deal_price' in x.body));
-ok('aporte con 15% justo se acepta', decidir('SMART', { original_price: 1000, seller_percentage: 15, meli_percentage: 3, offer_id: 'C' }, S).sumar);
-ok('aporte con 15,1% no', !decidir('SMART', { original_price: 1000, seller_percentage: 15.1, meli_percentage: 3, offer_id: 'C' }, S).sumar);
-x = decidir('SMART', { original_price: 1000, price: 770, seller_percentage: 14, meli_percentage: 3, offer_id: 'C' }, S);
+ok('aporte con 15% justo se acepta', decidir('SMART', { original_price: 1000, seller_percentage: 15, meli_percentage: 3, offer_id: 'C' }, S, PDS).sumar);
+ok('aporte con 15,1% no', !decidir('SMART', { original_price: 1000, seller_percentage: 15.1, meli_percentage: 3, offer_id: 'C' }, S, PDS).sumar);
+x = decidir('SMART', { original_price: 1000, price: 770, seller_percentage: 14, meli_percentage: 3, offer_id: 'C' }, S, PDS);
 ok('si los precios dicen más de 15% propio, tampoco', !x.sumar && /precios/.test(x.motivo), `parte ${x.pct}`);
 x = decidir('SMART', { original_price: 65999, price: 58805.01, offer_id: 'CANDIDATE-MLA3967797416-71667434612', meli_percentage: 4.048, seller_percentage: 6.952, start_date: '', end_date: '' }, { id: 'P-MLA18055092', name: 'Relampago compartidas' });
 ok('relámpago con aporte (sin fecha de inicio) no se manda: ML la rechaza por API', !x.sumar && /desde la página/.test(x.motivo) && x.clase === 'relampago');
-ok('aporte con fecha de inicio sigue entrando', decidir('SMART', { original_price: 65999, price: 56512.94, offer_id: 'C', meli_percentage: 4.592, seller_percentage: 9.408, start_date: '2026-10-05T03:00:00Z', end_date: '2026-10-19T02:59:00Z' }, S).sumar);
-ok('aporte sin dato del vendedor no se acepta', !decidir('SMART', { original_price: 1000, price: 900 }, S).sumar);
-ok('co-fondeada toma el % de la promo', decidir('MARKETPLACE_CAMPAIGN', { original_price: 1000 }, { id: 'P', benefits: { seller_percent: 25, meli_percent: 5 } }).sumar === false
-  && decidir('MARKETPLACE_CAMPAIGN', { original_price: 1000 }, { id: 'P', benefits: { seller_percent: 8, meli_percent: 5 } }).sumar === true);
+ok('aporte con fecha de inicio sigue entrando', decidir('SMART', { original_price: 65999, price: 56512.94, offer_id: 'C', meli_percentage: 4.592, seller_percentage: 9.408, start_date: '2026-10-05T03:00:00Z', end_date: '2026-10-19T02:59:00Z' }, S, PDS).sumar);
+ok('aporte sin dato del vendedor no se acepta', !decidir('SMART', { original_price: 1000, price: 900 }, S, PDS).sumar);
+ok('co-fondeada toma el % de la promo', decidir('MARKETPLACE_CAMPAIGN', { original_price: 1000 }, { id: 'P', benefits: { seller_percent: 25, meli_percent: 5 } }, PDS).sumar === false
+  && decidir('MARKETPLACE_CAMPAIGN', { original_price: 1000 }, { id: 'P', benefits: { seller_percent: 8, meli_percent: 5 } }, PDS).sumar === true);
 const L = { id: 'LGH-1', name: 'Oferta relámpago' };
-x = decidir('LIGHTNING', { ref_id: 'CANDIDATE-MLA1388937559-71669121493', price: 6648.83, original_price: 7863.79, min_discounted_price: 1572.76, stock: { min: 5, max: 10475 } }, L);
+x = decidir('LIGHTNING', { ref_id: 'CANDIDATE-MLA1388937559-71669121493', price: 6648.83, original_price: 7863.79, min_discounted_price: 1572.76, stock: { min: 5, max: 10475 } }, L, PDS);
 ok('relámpago real de 15,45% (MLA1388937559) no se acepta', !x.sumar && x.pct > 15 && x.pct < 15.5, `parte ${x.pct}`);
-x = decidir('LIGHTNING', { ref_id: 'CANDIDATE-1', original_price: 10000, price: 8600, min_discounted_price: 3500, stock: { min: 5, max: 100 } }, L);
+x = decidir('LIGHTNING', { ref_id: 'CANDIDATE-1', original_price: 10000, price: 8600, min_discounted_price: 3500, stock: { min: 5, max: 100 } }, L, PDS);
 ok('relámpago usa el precio tope de la propuesta y las unidades mínimas', x.sumar && x.body.deal_price === 8600 && x.body.stock === 5 && x.pct === 14 && x.body.offer_id === 'CANDIDATE-1');
-ok('si ML da un tope más bajo que el de la propuesta, usa el más bajo', decidir('LIGHTNING', { original_price: 10000, price: 9000, max_discounted_price: 8800, stock: { min: 5 } }, L).body.deal_price === 8800);
-ok('relámpago sin precio tope no se acepta', !decidir('LIGHTNING', { original_price: 10000, min_discounted_price: 3000, stock: { min: 5 } }, L).sumar);
-ok('relámpago sin unidades mínimas no se acepta', !decidir('LIGHTNING', { original_price: 10000, price: 9000 }, L).sumar);
-x = decidir('SMART', { original_price: 65999, price: 56512.94, seller_percentage: 9.408, meli_percentage: 4.592, offer_id: 'C' }, S);
+ok('si ML da un tope más bajo que el de la propuesta, usa el más bajo', decidir('LIGHTNING', { original_price: 10000, price: 9000, max_discounted_price: 8800, stock: { min: 5 } }, L, PDS).body.deal_price === 8800);
+ok('relámpago sin precio tope no se acepta', !decidir('LIGHTNING', { original_price: 10000, min_discounted_price: 3000, stock: { min: 5 } }, L, PDS).sumar);
+ok('relámpago sin unidades mínimas no se acepta', !decidir('LIGHTNING', { original_price: 10000, price: 9000 }, L, PDS).sumar);
+x = decidir('SMART', { original_price: 65999, price: 56512.94, seller_percentage: 9.408, meli_percentage: 4.592, offer_id: 'C' }, S, PDS);
 ok('aporte real (MLA1917313697): parte propia con los montos reales', x.sumar && x.pct > 9.6 && x.pct < 9.7, `parte ${x.pct}`);
-x = decidir('SMART', { original_price: 65999, price: 46559.22, seller_percentage: 25.172, meli_percentage: 3.828, offer_id: 'C' }, S);
+x = decidir('SMART', { original_price: 65999, price: 46559.22, seller_percentage: 25.172, meli_percentage: 3.828, offer_id: 'C' }, S, PDS);
 ok('aporte real de 25,6% (MLA3188372096) no se acepta', !x.sumar && Math.abs(x.pct - 25.57) < 0.02, `parte ${x.pct}`);
-x = decidir('SMART', { original_price: 1000, price: 826, seller_percentage: 14.9, meli_percentage: 2.1, offer_id: 'C' }, S);
+x = decidir('SMART', { original_price: 1000, price: 826, seller_percentage: 14.9, meli_percentage: 2.1, offer_id: 'C' }, S, PDS);
 ok('aporte que ML informa en 14,9% pero con los montos da 15,25% no se acepta', !x.sumar && /precios/.test(x.motivo), `parte ${x.pct}`);
 ok('otros tipos no se tocan', !decidir('PRICE_MATCHING', { original_price: 1000, seller_percentage: 1 }, P).sumar && !decidir('VOLUME', {}, P).sumar);
 ok('parte propia de una relámpago cargada', Math.abs(parteOferta('LIGHTNING', { original_price: 1000, price: 853 }, L).pct - 14.7) < 1e-9);
@@ -103,6 +104,8 @@ const ofertas = {
   'LGH-1:pending': [{ id: 'MLA5002', status: 'pending', price: 853, original_price: 1000 }],
 };
 const titulos = { MLA1000: { title: 'Plato De Sitio + Portaservilleta X 20un' }, MLA1001: { title: 'Modelo Ondas Oliva', family_name: 'Platos de sitio + Porta servilletas x100' } };
+// Aportes y relámpago: individuales, así el tope sigue siendo 15% (14/12/2026).
+for (const i of ['MLA3000','MLA3001','MLA3003','MLA3004','MLA3005','MLA3006','MLA4000','MLA4001','MLA4002','MLA4003','MLA5001']) titulos[i] = { title: 'Manteles Individuales x20' };
 const PROPIA = 'C-MLA1663641';
 const promosItem = {
   MLA8001: [{ id: PROPIA, type: 'SELLER_CAMPAIGN', status: 'started', price: 15075, original_price: 16750, name: '10% sin promo' }, { id: 'C-CUP', type: 'SELLER_COUPON_CAMPAIGN', status: 'started', price: 0, original_price: 16750 }],
@@ -200,7 +203,7 @@ ok('cada paso entra en el límite del plan gratis', c.maxPed <= 44, `máximo ${c
 ok('lee las dos páginas de propuestas y deja afuera promos vencidas', (n.sim || 0) + (n.skip || 0) + (n.error || 0) === 72 && !n.pend, JSON.stringify(n));
 ok('simula 68 y deja 4 afuera', n.sim === 68 && n.skip === 4, JSON.stringify(n));
 ok('manda el resumen al chat de promos, marcado como simulación', tgs.length === 1 && tgs[0].chat_id === '77' && /SIMULACIÓN/.test(tgs[0].text) && /Se sumarían: 68/.test(tgs[0].text));
-ok('el resumen cuenta los platos de sitio', /Día de la Madre: 58 \(2 al 15% por plato de sitio\)/.test(tgs[0].text));
+ok('el resumen cuenta los platos de sitio', /Día de la Madre: 58 \(2 al 10% por plato de sitio\)/.test(tgs[0].text));
 ok('el resumen nombra los tipos que no toca', /Precios competitivos \(PRICE_MATCHING\)/.test(tgs[0].text));
 console.log('\n' + tgs[0].text + '\n');
 r = await promos.tick(env);
@@ -223,9 +226,9 @@ ok('suma 65, 2 errores de ML, 5 afuera', n.ok === 65 && n.error === 2 && n.skip 
 ok('aporte que cambió a 20% justo antes de aceptarlo: no se manda', !posts.some(p => p.item === 'MLA3005') && /cambió desde que se leyó/.test(db.prepare("SELECT motivo FROM promo_cand WHERE item = 'MLA3005' ORDER BY id DESC").get().motivo));
 ok('si ML la carga más barata que lo leído, avisa', /OJO: ML cargó MLA3006/.test(tgs[0].text) && /Cargadas con un precio distinto al leído: 1/.test(tgs[0].text));
 const de = id => posts.filter(p => p.item === id);
-ok('10% en campaña de ML (redondeado a 8.999)', de('MLA1005')[0].deal_price === 8999 && de('MLA1005')[0].promotion_id === 'P-D1' && de('MLA1005')[0].promotion_type === 'DEAL');
-ok('15% en plato de sitio (título y familia)', de('MLA1000')[0].deal_price === 8499 && de('MLA1001')[0].deal_price === 8499);
-ok('promo propia al 10% (redondeado a 88.999)', de('MLA2000')[0].deal_price === 88999 && de('MLA2000')[0].promotion_type === 'SELLER_CAMPAIGN' && de('MLA2000')[0].promotion_id === 'C-MLA1663641');
+ok('5% en campaña de ML (redondeado a 9.499)', de('MLA1005')[0].deal_price === 9499 && de('MLA1005')[0].promotion_id === 'P-D1' && de('MLA1005')[0].promotion_type === 'DEAL');
+ok('10% en plato de sitio (título y familia)', de('MLA1000')[0].deal_price === 8999 && de('MLA1001')[0].deal_price === 8999);
+ok('promo propia al 5% (redondeado a 93.999)', de('MLA2000')[0].deal_price === 93999 && de('MLA2000')[0].promotion_type === 'SELLER_CAMPAIGN' && de('MLA2000')[0].promotion_id === 'C-MLA1663641');
 ok('fuera de rango y precio fijo no se mandan', !de('MLA1002').length && !de('MLA1003').length);
 ok('aporte: acepta con el identificador de la propuesta', de('MLA3000')[0].offer_id === 'CANDIDATE-MLA3000-1' && de('MLA3000')[0].promotion_type === 'SMART' && de('MLA3004').length === 1);
 ok('aporte de 25,6% no se manda', !de('MLA3001').length);
@@ -252,7 +255,7 @@ env.PROMOS_PRUEBA = '';
 // 5. Promo propia vencida y permiso faltante
 sinPropia = true; clock = Date.parse('2026-10-29T11:10:00Z'); tgs = []; posts = [];
 c = await correrCron();
-ok('si la promo propia ya no está, avisa y no crea otra', c.r.fin && /promo propia \(C-MLA1663641\) ya no figura/.test(tgs[0].text) && !posts.some(p => p.promotion_type === 'SELLER_CAMPAIGN') && otros.length === 0);
+ok('si la promo propia ya no está, avisa y no crea otra', c.r.fin && tgs.some(x => /promo propia \(C-MLA1663641\) ya no figura/.test(x.text)) && tgs.some(x => /ya no está activa/.test(x.text)) && !posts.some(p => p.promotion_type === 'SELLER_CAMPAIGN') && otros.length === 0);
 falla403 = true; clock = Date.parse('2026-10-30T11:10:00Z'); tgs = []; posts = [];
 c = await correrCron();
 ok('si ML rechaza la consulta, avisa y no hace nada', c.r.fin && posts.length === 0 && /rechazó la consulta/.test(tgs[0].text));
