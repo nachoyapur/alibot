@@ -12,6 +12,7 @@
 export const PERMISOS = {
   ml_stock: { grupo: 'ml', nombre: 'Cambios de stock ML', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
   ml_precios: { grupo: 'ml', nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
+  ml_promos_correr: { grupo: 'ml', nombre: 'Cargar promos ahora', desc: 'Larga ya la carga diaria de promos (la misma de las 7 de la mañana). Sirve si se creó una promo nueva.', listo: true, pagina: '/promos/correr', rutas: ['/promos/correr', '/promos/paso'], clave: 'hermano' },
   ml_publicaciones: { grupo: 'ml', nombre: 'Pausar, activar y tipo de publicación', desc: 'Pausar, activar, pasar a Clásica o Premium, sacar cuotas.', listo: true, pagina: '/publicaciones/acciones', rutas: ['/publicaciones/acciones'], clave: 'hermano' },
   ml_duplicar: { grupo: 'ml', nombre: 'Duplicar publicaciones ML', desc: 'Crear una publicación nueva copiando otra, con una variante y sus fotos.', listo: true, pagina: '/publicaciones/nueva', rutas: ['/publicaciones/nueva'], clave: 'hermano' },
   ml_variantes: { grupo: 'ml', nombre: 'Agregar variantes con fotos', desc: 'Sumar variantes a publicaciones copiando las fotos de otra.', listo: true, pagina: '/publicaciones/variantes', rutas: ['/publicaciones/variantes'], clave: 'hermano' },
