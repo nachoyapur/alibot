@@ -335,7 +335,41 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ error: 'no existe' }, 404);
   }
 
-  return { tienda, mlFotos, tnFotos };
+  // Borrar variantes de publicaciones de ML (pedido de Tobias, 14/12/2026). Lista "MLA;id_variante" (o solo el nombre del
+  // diseño con ?buscar=). Simular muestra cada una con su nombre y stock; Borrar la elimina de la publicación.
+  // No borra la última variante de una publicación (ML no lo permite: para eso se pausa o finaliza la publicación).
+  async function mlBorrar(req, env, url, log) {
+    const p = url.pathname;
+    if (p === '/x/ml-borrar-var') return html(PAG_BORRAR);
+    const b = await req.json().catch(() => ({}));
+    const filas = String(b.lista || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/[;,\t]/).map(x => x.trim()))
+      .map(([item, v]) => ({ item: String(item || '').toUpperCase().replace(/^MLA-?/, 'MLA'), var: String(v || '').replace(/\D/g, '') }))
+      .filter(f => /^MLA\d+$/.test(f.item) && f.var);
+    if (!filas.length) return json({ error: 'Formato: MLA123;id_variante (una por línea).' });
+    if (filas.length > 200) return json({ error: 'Máximo 200 por vez.' });
+    const cache = new Map(), out = [], borrar = p === '/x/ml-borrar-var/aplicar';
+    for (const f of filas) {
+      try {
+        if (!cache.has(f.item)) cache.set(f.item, await mlGet(env, `/items/${f.item}`));
+        const it = cache.get(f.item), vs = it.variations || [];
+        const v = vs.find(x => String(x.id) === f.var);
+        if (!v) { out.push({ ...f, titulo: it.title, estado: 'no existe esa variante (ya borrada?)' }); continue; }
+        const nombre = (v.attribute_combinations || []).map(a => a.value_name).join(' / ');
+        const fila = { ...f, titulo: it.title, nombre, stock: v.available_quantity, vendidas: v.sold_quantity || 0 };
+        if (vs.length <= 1) { out.push({ ...fila, estado: 'es la única variante: no se puede borrar' }); continue; }
+        if (!borrar) { out.push({ ...fila, estado: 'se borraría' }); continue; }
+        await mlSend(env, 'DELETE', `/items/${f.item}/variations/${f.var}`);
+        cache.set(f.item, { ...it, variations: vs.filter(x => String(x.id) !== f.var) });
+        out.push({ ...fila, estado: 'borrada' });
+        await new Promise(z => setTimeout(z, 250));
+      } catch (e) { out.push({ ...f, estado: 'error: ' + String(e.message || e).slice(0, 140) }); }
+    }
+    const ok = out.filter(x => x.estado === 'borrada');
+    if (borrar && ok.length) await log('ml_borrar_var', `Borró ${ok.length} variantes`, ok.map(x => ({ item: x.item, var: x.var, nombre: x.nombre, stock: x.stock })), null, true);
+    return json({ filas: out });
+  }
+
+  return { tienda, mlFotos, tnFotos, mlBorrar };
 }
 
 const ESTILO = `<style>
@@ -542,4 +576,26 @@ async function subir(fs){for(const f of fs){est('Subiendo '+esc(f.name)+'...');c
 async function guardar(){const s=document.getElementById('va');if(!confirm('¿Guardar estas '+F.length+' fotos en Mercado Libre?'))return;est('Guardando...');
  const d=await fetch('/x/ml-fotos/guardar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:I.id,variante:s?s.value:'',fotos:F})}).then(r=>r.json());
  if(d.error){est('<span class="err">'+esc(d.error)+'</span>');return}const sel=s?s.value:'';I=d;d.fotos.forEach(f=>U[f.id]=f.url);if(s)s.value=sel;elegir();est('<span class="ok">Listo, guardado en Mercado Libre.</span>')}
+</script></body></html>`;
+
+const PAG_BORRAR = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borrar variantes ML</title><style>
+body{font-family:system-ui;max-width:900px;margin:20px auto;padding:0 16px;color:#222;background:#fff;line-height:1.45}
+textarea{width:100%;height:160px;font-family:monospace;font-size:14px}button{font-size:15px;padding:8px 14px;margin:6px 6px 6px 0;border-radius:6px;border:1px solid #999;background:#f4f4f4;cursor:pointer}
+button.del{background:#c0392b;color:#fff;border-color:#c0392b}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}
+.ok{color:#1f7a3e}.err{color:#c0392b}#est{font-weight:600;margin:8px 0}
+</style></head><body>
+<h2>Borrar variantes de Mercado Libre</h2>
+<p>Una línea por variante: <code>MLA123456;id_variante</code>. Primero <b>Revisar</b> (no borra nada). <b>Borrar</b> las elimina de la publicación y no se puede deshacer. La única variante de una publicación no se borra.</p>
+<textarea id="l"></textarea><br>
+<button onclick="ir('/x/ml-borrar-var/revisar')">1. Revisar</button><button class="del" id="bb" disabled onclick="if(confirm('¿Borrar estas variantes de Mercado Libre? No se puede deshacer.'))ir('/x/ml-borrar-var/aplicar')">2. Borrar</button>
+<div id="est"></div><table id="t"></table>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function ir(u){document.getElementById('est').textContent='Trabajando...';
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lista:document.getElementById('l').value})}).then(r=>r.json());
+ if(r.error){document.getElementById('est').textContent=r.error;return}
+ document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Variante</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(f.estado==='borrada'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
+ const n=r.filas.filter(f=>f.estado==='se borraría').length, b=r.filas.filter(f=>f.estado==='borrada').length;
+ document.getElementById('est').textContent=b?('Listo: '+b+' borradas.'):(n+' para borrar. Revisá y tocá Borrar.');document.getElementById('bb').disabled=!n}
 </script></body></html>`;
