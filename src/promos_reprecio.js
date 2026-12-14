@@ -161,7 +161,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
 
   // Una vuelta de la máquina de tandas (un minuto de cron).
   async function tandas(env, st) {
-    if (!(st.limpieza && st.limpieza.fin)) return limpiar(env, st);
+    // La limpieza va entre tandas, nunca con ofertas sacadas esperando volver a ponerse.
+    if (!(st.limpieza && st.limpieza.fin) && !['sacar', 'espera', 'poner'].includes((st.t || {}).fase)) return limpiar(env, st);
     const T = st.t || (st.t = { fase: 'elegir' });
     const now = Date.now(), DB = env.DB, pausa = ms => new Promise(z => setTimeout(z, ms));
     const filas = async (estado, lim) => (await DB.prepare(`SELECT * FROM promo_cola WHERE corrida = ? AND estado = ? AND item IN (SELECT value FROM json_each(?)) LIMIT ?`)
