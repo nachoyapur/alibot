@@ -76,7 +76,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       const propia = String(env.PROMOS_PROPIA || '').trim();
       const r = await mlGet(env, `/seller-promotions/users/${env.ML_SELLER_ID}?app_version=v2`);
       const vivas = ((r && r.results) || []).filter(p => ['started', 'pending'].includes(String(p.status)));
-      const promos = vivas.filter(p => p.id === propia || p.type === 'DEAL').map(p => ({ id: p.id, type: p.type, name: p.name || p.id }));
+      // Las campañas que todavía no empezaron (pending) tienen sus ofertas en estado pending, no started (14/12/2026).
+      const promos = vivas.filter(p => p.id === propia || p.type === 'DEAL').map(p => ({ id: p.id, type: p.type, name: p.name || p.id, est: String(p.status) === 'pending' ? 'pending' : 'started' }));
       // Campañas que ML no deja editar (aporte y relámpago): solo se cuentan para el resumen.
       const otras = vivas.filter(p => ['SMART', 'MARKETPLACE_CAMPAIGN', 'LIGHTNING'].includes(p.type)).map(p => ({ id: p.id, type: p.type, name: p.name || (p.type === 'LIGHTNING' ? 'Oferta relámpago' : p.id) }));
       st = { corrida: new Date().toISOString().replace(/\D/g, '').slice(0, 14), modo, promos, i: 0, sa: null, n: { subir: 0, bajar: 0, nada: 0, error: 0 }, fin: false, auto, otras, errs: [] };
@@ -87,7 +88,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       if (st.auto && st.modo === 'aplicar' && !st.tandasFin) { st.fase = 'tandas'; st.t = { fase: 'elegir' }; await guardar(env, st); return { tandas: true }; }
       st.fin = true; await guardar(env, st); return await cierre(env, st);
     }
-    const r = await mlGet(env, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=started&app_version=v2&limit=${POR_PASO}${st.sa ? '&search_after=' + encodeURIComponent(st.sa) : ''}`);
+    const r = await mlGet(env, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=${p.est || 'started'}&app_version=v2&limit=${POR_PASO}${st.sa ? '&search_after=' + encodeURIComponent(st.sa) : ''}`);
     const its = ((r && r.results) || []).filter(x => x && x.id);
     const info = new Map();
     for (let k = 0; k < its.length; k += 20) {
@@ -222,7 +223,11 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
         const est = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'estado'").first();
         let carga = null; try { const e = JSON.parse(est.v); carga = { fase: e.fase, dia: e.dia, inicio: e.inicio, esperaHasta: e.esperaHasta || null }; } catch (e) {}
         const cola = (await env.DB.prepare('SELECT estado, COUNT(*) n, COUNT(DISTINCT item) pubs FROM promo_cola WHERE corrida = ? GROUP BY estado').bind(st ? st.corrida : '').all()).results;
-        return json({ cola, fecha: env.REPRECIO_FECHA || null, auto_hecho: hecho ? hecho.v : null, carga_de_promos: carga, estado: st && { ...st, errs: undefined }, totales: tot, errores: err });
+        const it = (url.searchParams.get('item') || '').toUpperCase();
+        if (it) return json({ cola: (await env.DB.prepare('SELECT * FROM promo_cola WHERE item = ? ORDER BY ts DESC LIMIT 20').bind(it).all()).results,
+          reprecio: (await env.DB.prepare('SELECT * FROM promo_reprecio WHERE item = ? ORDER BY ts DESC LIMIT 20').bind(it).all()).results });
+        const problemas = (await env.DB.prepare("SELECT promo, item, antes, nuevo, estado, nota FROM promo_cola WHERE corrida = ? AND estado NOT IN ('pend','puesta','sacada') LIMIT 30").bind(st ? st.corrida : '').all()).results;
+        return json({ cola, problemas, fecha: env.REPRECIO_FECHA || null, auto_hecho: hecho ? hecho.v : null, carga_de_promos: carga, estado: st && { ...st, errs: undefined }, totales: tot, errores: err });
       }
       if (p === '/promos/reprecio/paso') return json(await paso(env, url.searchParams.get('modo') === 'aplicar' ? 'aplicar' : 'simular', url.searchParams.get('nuevo') === '1'));
       return json({ error: 'ruta desconocida' });
@@ -249,6 +254,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     if (!lk.meta || !lk.meta.changes) return { nada: false, ocupado: true };
     try {
       if (st && st.auto === f && st.fase === 'tandas') return { nada: false, ...(await tandas(env, st)) };
+      // Una vuelta anterior con tandas a medias se termina antes de arrancar la nueva (nunca dejar ofertas sacadas).
+      if (st && st.auto && st.auto !== f && st.fase === 'tandas' && !st.fin) return { nada: false, anterior: true, ...(await tandas(env, st)) };
       const r = await paso(env, 'aplicar', !(st && st.auto === f), f);
       return { nada: false, ...r };
     } finally { await env.DB.prepare("DELETE FROM promo_kv WHERE k = 'reprecio_lock'").run(); }
