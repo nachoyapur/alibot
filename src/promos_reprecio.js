@@ -46,7 +46,9 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       const r = await mlGet(env, `/seller-promotions/users/${env.ML_SELLER_ID}?app_version=v2`);
       const vivas = ((r && r.results) || []).filter(p => ['started', 'pending'].includes(String(p.status)));
       const promos = vivas.filter(p => p.id === propia || p.type === 'DEAL').map(p => ({ id: p.id, type: p.type, name: p.name || p.id }));
-      st = { corrida: new Date().toISOString().replace(/\D/g, '').slice(0, 14), modo, promos, i: 0, sa: null, n: { subir: 0, bajar: 0, nada: 0, error: 0 }, fin: false, auto };
+      // Campañas que ML no deja editar (aporte y relámpago): solo se cuentan para el resumen.
+      const otras = vivas.filter(p => ['SMART', 'MARKETPLACE_CAMPAIGN', 'LIGHTNING'].includes(p.type)).map(p => ({ id: p.id, type: p.type, name: p.name || (p.type === 'LIGHTNING' ? 'Oferta relámpago' : p.id) }));
+      st = { corrida: new Date().toISOString().replace(/\D/g, '').slice(0, 14), modo, promos, i: 0, sa: null, n: { subir: 0, bajar: 0, nada: 0, error: 0 }, fin: false, auto, otras, errs: [] };
     }
     if (st.modo !== modo) return { error: `Hay una corrida en modo ${st.modo} sin terminar. Tocá "Empezar de nuevo".` };
     const p = st.promos[st.i];
@@ -72,6 +74,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
         } catch (e) { resultado = 'error'; x.nota = String(e.message || e).slice(0, 150) + ' · ' + (x.nota || ''); }
       }
       st.n[resultado === 'error' ? 'error' : x.accion]++;
+      if (resultado === 'error' && (st.errs || (st.errs = [])).length < 10) st.errs.push(`${it.id} (${p.name}): ${String(x.nota).split(' · ')[0].slice(0, 90)}`);
       filas.push({ promo: p.name, item: it.id, titulo: (inf && inf.title) || '', lista: num(it.original_price), antes: num(it.price), despues: x.nuevo ?? null, accion: x.accion, resultado, nota: x.nota || '' });
     }
     if (filas.length) await env.DB.batch(filas.map(f => env.DB.prepare(`INSERT OR REPLACE INTO promo_reprecio (corrida, promo, item, titulo, lista, antes, despues, accion, resultado, nota, ts)
@@ -84,9 +87,31 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
 
   async function cierre(env, st) {
     const sim = st.modo !== 'aplicar';
-    const t = `💲 <b>Reglas nuevas de descuento ${sim ? '(SIMULACIÓN, no se cambió nada)' : 'aplicadas'}</b>\n5% general, 15–18% platos de sitio, 499/999 y sin caer en escalones de ML.\n`
-      + `• ${sim ? 'Se subirían' : 'Subidas'} (menos descuento): ${st.n.subir}\n• ${sim ? 'Se bajarían' : 'Bajadas'} (estaban en zona de escalón): ${st.n.bajar}\n`
-      + `• Sin cambios: ${st.n.nada}${st.n.error ? `\n• Errores de ML: ${st.n.error}` : ''}\nPromos revisadas: ${st.promos.map(p => p.name).join(', ')}`;
+    // Cuántas hay en campañas que ML no deja editar (aporte y relámpago): quedan con el precio que tenían.
+    if (!st.noEditables) {
+      st.noEditables = [];
+      for (const p of st.otras || []) {
+        try {
+          const r = await mlGet(env, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=started&app_version=v2&limit=1`);
+          const n = (r && r.paging && Number(r.paging.total)) || 0;
+          if (n) st.noEditables.push({ name: p.name, n });
+        } catch (e) { st.noEditables.push({ name: p.name, n: null }); }
+      }
+      await guardar(env, st);
+    }
+    const noEd = st.noEditables.reduce((a, x) => a + (x.n || 0), 0);
+    const L = [`💲 <b>Reglas nuevas de descuento ${sim ? '(SIMULACIÓN, no se cambió nada)' : 'aplicadas'}</b>`,
+      '5% general, 15–18% platos de sitio, 499/999 y sin caer en escalones de ML.', ''];
+    L.push(`⚠️ <b>No se ${sim ? 'podrían' : 'pudieron'} editar: ${st.n.error + noEd}</b>`);
+    if (st.n.error) {
+      L.push(`• ML rechazó el precio nuevo: ${st.n.error} (quedan con el precio de antes)`);
+      for (const x of st.errs || []) L.push(`   – ${x}`);
+    }
+    if (noEd) L.push(`• En campañas con aporte o relámpago, que ML no deja editar: ${noEd} (${st.noEditables.filter(x => x.n).map(x => `${x.name}: ${x.n}`).join(', ')}). Siguen como estaban hasta que terminen.`);
+    if (!st.n.error && !noEd) L.push('• Ninguna: se pudieron editar todas.');
+    L.push('', `${sim ? 'Se subirían' : 'Subidas'} (menos descuento): ${st.n.subir}`, `${sim ? 'Se bajarían' : 'Bajadas'} (estaban en zona de escalón): ${st.n.bajar}`,
+      `Sin cambios (ya estaban bien): ${st.n.nada}`, `Promos revisadas: ${st.promos.map(p => p.name).join(', ')}`);
+    const t = L.join('\n');
     if (!st.avisado) { st.avisado = true; await guardar(env, st); await sendTelegram(env, t, {}, String(env.PROMOS_CHAT_ID || '').trim() || null).catch(() => {}); }
     return { fin: true, corrida: st.corrida, modo: st.modo, n: st.n, resumen: t.replace(/<[^>]+>/g, '') };
   }
