@@ -495,7 +495,9 @@ export default {
       await salud.parteDiario(env, parteExtra).catch(e => console.error('parte diario', e.stack || e));
       // Primero las promos; cuando la corrida de promos del día ya terminó, avanza el reporte de publicidad.
       const r = await V('promos', () => promos.tick(env, event.cron));
-      if (r && r.nada) {
+      // Reglas nuevas de descuento sobre lo ya cargado (una vez, el día REPRECIO_FECHA, src/promos_reprecio.js).
+      const rp = (r && r.nada) ? await V('promos', () => promosReprecio.tick(env)) : null;
+      if (r && r.nada && rp && rp.nada) {
         const rep = await V('publicidad_reporte', () => publicidadReporte.tick(env));
         // Después del reporte, las relámpago propias del día (src/relampago_propias.js).
         const rel = (rep && rep.nada) ? await V('relampago', () => relampagoPropias.tick(env)) : null;

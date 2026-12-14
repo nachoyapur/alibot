@@ -38,7 +38,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     return { accion: 'nada', nota: 'hoy ya tiene menos descuento que la regla nueva', nuevo: pp.precio };
   }
 
-  async function paso(env, modo, nuevo) {
+  async function paso(env, modo, nuevo, auto = null) {
     await tablas(env);
     let st = await leer(env);
     if (nuevo || !st || st.fin) {
@@ -46,7 +46,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       const r = await mlGet(env, `/seller-promotions/users/${env.ML_SELLER_ID}?app_version=v2`);
       const vivas = ((r && r.results) || []).filter(p => ['started', 'pending'].includes(String(p.status)));
       const promos = vivas.filter(p => p.id === propia || p.type === 'DEAL').map(p => ({ id: p.id, type: p.type, name: p.name || p.id }));
-      st = { corrida: new Date().toISOString().replace(/\D/g, '').slice(0, 14), modo, promos, i: 0, sa: null, n: { subir: 0, bajar: 0, nada: 0, error: 0 }, fin: false };
+      st = { corrida: new Date().toISOString().replace(/\D/g, '').slice(0, 14), modo, promos, i: 0, sa: null, n: { subir: 0, bajar: 0, nada: 0, error: 0 }, fin: false, auto };
     }
     if (st.modo !== modo) return { error: `Hay una corrida en modo ${st.modo} sin terminar. Tocá "Empezar de nuevo".` };
     const p = st.promos[st.i];
@@ -99,7 +99,24 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       return json({ error: 'ruta desconocida' });
     } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
   }
-  return { handle, decidir };
+  // Automático (14/12/2026): el día REPRECIO_FECHA (AAAA-MM-DD), después de la corrida de promos de la mañana,
+  // pasa sola todo lo ya cargado a las reglas nuevas (una vez). Un paso por minuto, en el cron.
+  async function tick(env) {
+    const f = String(env.REPRECIO_FECHA || '').trim();
+    const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || hoy < f) return { nada: true };
+    await tablas(env);
+    const hecho = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'reprecio_auto'").first();
+    if (hecho && hecho.v === f) return { nada: true };
+    const st = await leer(env);
+    if (st && st.auto === f && st.fin) {
+      await env.DB.prepare("INSERT OR REPLACE INTO promo_kv (k, v) VALUES ('reprecio_auto', ?)").bind(f).run();
+      return { nada: true };
+    }
+    const r = await paso(env, 'aplicar', !(st && st.auto === f), f);
+    return { nada: false, ...r };
+  }
+  return { handle, decidir, tick };
 }
 
 const PAGINA = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
