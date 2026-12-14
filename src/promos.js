@@ -125,7 +125,7 @@ export const esPDS = (...t) => esPlato(...t) || esIndividual(...t);
 //   - Apunta siempre al % de la regla (5%; 15% en platos de sitio) y redondea hacia abajo al 499/999.
 //   - Puede ir hasta el tope (15%; 18% en platos de sitio) solo para: llegar al 499/999, salir de una zona de escalón
 //     de ML, o entrar en el rango de precio que exige ML ("mejor 15% que nada").
-//   - Si para salir de la zona habría que pasar el tope, sube al primer 499/999 de arriba de la zona (gana más).
+//   - Zona de escalón: siempre baja al 999 de abajo, aunque pase el tope (hasta 20%). Nunca menos del 5%.
 export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = false, mn = null, mx = null } = {}) {
   if (!(orig > 0)) return null;
   const tope = plato ? PLATO_TOPE_REDONDO : TOPE_REDONDO;
@@ -137,13 +137,9 @@ export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = fal
   if (c < 499 || desc(c) > tope + 1e-9) { c = Math.floor(t); nota = [nota, 'sin redondear'].filter(Boolean).join(' · '); }
   for (const [a, b, dn, up] of zonasEvitar(pesoG, serv)) {
     if (c < a || c > b) continue;
-    const dnOk = lim => desc(dn) <= lim + 1e-9 && !(mn !== null && mn > 0 && dn < mn);
-    // Subir solo si sigue teniendo el % mínimo de la regla (la promo propia exige 5%: probado el 14/12/2026).
-    const upOk = desc(up) >= pct - 1e-9 && up < orig && !(mx !== null && mx > 0 && up > mx);
-    if (dnOk(tope)) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; }
-    else if (upOk) { c = up; nota = `subido a ${up} para salir de la zona de ${a}`; }
-    // Si no hay otra forma de salir de la zona, se baja igual hasta 20% (simulador de costos: gana más que en la zona).
-    else if (dnOk(PLATO_MAX)) { c = dn; nota = `bajado a ${dn} para no pasar ${a} (más del tope: es la única forma de salir de la zona)`; }
+    // Zona de escalón: siempre se BAJA al 999 de abajo (Tobias, 14/12/2026). Nunca menos del 5% de descuento.
+    // Hasta 20% si hace falta para salir de la zona (simulador de costos: gana más que quedándose en la zona).
+    if (desc(dn) <= PLATO_MAX + 1e-9 && !(mn !== null && mn > 0 && dn < mn)) { c = dn; nota = `bajado a ${dn} para no pasar ${a}${desc(dn) > tope + 1e-9 ? ' (más del tope: es la única forma de salir de la zona)' : ''}`; }
     else return { precio: null, nota: `queda en la zona del escalón de ${a}` };
     break;
   }
