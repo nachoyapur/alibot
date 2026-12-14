@@ -341,6 +341,31 @@ export function makePromos(d) {
   }
   const aviso = (st, t) => { if (st.avisos.length < 12 && !st.avisos.includes(t)) st.avisos.push(t); };
 
+  // Avisos directos al grupo HQ BOT (pedido de Tobias, 14/12/2026): la promo propia venció el 3/12 y solo figuraba
+  // en el resumen. Ahora avisa aparte, una vez por día: si la promo propia ya no está, y si alguna promo o cupón
+  // propio (SELLER_CAMPAIGN / SELLER_COUPON_CAMPAIGN) vence en los próximos 5 días.
+  async function avisarVencimientos(c, todas, propia) {
+    const env = c.env, hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    const chat = String(env.SALUD_CHAT_ID || '').trim() || String(env.PROMOS_CHAT_ID || '').trim() || null;
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT)').run();
+    const unaVez = async k => (await env.DB.prepare('INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)').bind(`aviso_venc:${k}:${hoy}`, '1').run()).meta.changes > 0;
+    const fecha = s => { const d = new Date(Date.parse(s) - 3 * 3600e3); return `${d.getUTCDate()}/${d.getUTCMonth() + 1}`; };
+    const L = [];
+    const viva = p => ['started', 'pending'].includes(String(p.status));
+    if (propia && !todas.some(p => p.id === propia && viva(p)) && await unaVez(propia)) {
+      L.push(`⚠️ <b>La promo propia (${esc(propia)}) ya no está activa.</b> Las publicaciones que no entran en campañas de ML quedan sin el 10%/15%. Hay que crear una nueva y pasarle el número a Claude.`);
+    }
+    for (const p of todas) {
+      if (!viva(p) || !/^SELLER_(CAMPAIGN|COUPON_CAMPAIGN)$/.test(p.type) || !p.finish_date) continue;
+      const dias = (Date.parse(p.finish_date) - Date.now()) / 86400e3;
+      if (dias < 0 || dias > 5) continue;
+      if (!(await unaVez(p.id))) continue;
+      const que = p.type === 'SELLER_CAMPAIGN' ? 'La promo propia' : 'El cupón';
+      L.push(`⏰ ${que} <b>${esc(p.name || p.id)}</b> (${esc(p.id)}) vence el <b>${fecha(p.finish_date)}</b>${p.id === propia ? '. Es la que llena el bot todos los días: hay que crear la que la reemplaza.' : '.'}`);
+    }
+    if (L.length && d.sendTelegram) { c.n++; await d.sendTelegram(env, '📣 <b>Promos y cupones</b>\n\n' + L.join('\n\n'), {}, chat); }
+  }
+
   // ------------------------------------------------------------ fases
 
   const FASES = {
@@ -365,6 +390,7 @@ export function makePromos(d) {
       if (propia && !todas.some(p => p.id === propia && ['started', 'pending'].includes(String(p.status)))) {
         aviso(st, `La promo propia (${propia}) ya no figura en ML. No creé una nueva: hay que definir cómo seguir.`);
       }
+      await avisarVencimientos(c, todas, propia).catch(e => console.error('avisos vencimiento', e));
       await q(c, 'DELETE FROM promo_cand WHERE ts < ?', Date.now() - 21 * 86400e3).run();
       st.fase = 'candidatos'; st.i = 0; st.sa = null; st.pg = 0;
     },
@@ -378,11 +404,17 @@ export function makePromos(d) {
       try {
         r = await get(c, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=candidate&app_version=v2&limit=50${st.sa ? '&search_after=' + encodeURIComponent(st.sa) : ''}`);
       } catch (e) {
+        // Un error 500 de ML suele ser pasajero: se reintenta la MISMA página hasta 2 veces (en la vuelta siguiente,
+        // el cursor dura 5 minutos) antes de empezar de nuevo (14/12/2026: se cortaba "NAVIDAD" a mitad de camino).
+        const es5xx = /\b5\d\d\b/.test(String(e.message));
+        if (es5xx && st.sa && (st.r5 || 0) < 2) { st.r5 = (st.r5 || 0) + 1; return; }
+        st.r5 = 0;
         // El cursor de ML vence a los 5 minutos: se reintenta una vez desde el principio de esa promo.
         if (!st.reint) { st.reint = 1; st.sa = null; st.pg = 0; return; }
-        aviso(st, `No pude leer las propuestas de "${p.name}": ${String(e.message).slice(0, 160)}`);
+        aviso(st, `No pude leer todas las propuestas de "${p.name}" (las que ya había leído se usan igual): ${String(e.message).slice(0, 160)}`);
         sig(); return;
       }
+      st.r5 = 0;
       const res = ((r && r.results) || []).filter(x => x && x.id && (!x.status || x.status === 'candidate'));
       if (res.length) {
         const now = Date.now();
