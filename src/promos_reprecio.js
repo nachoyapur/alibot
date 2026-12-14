@@ -154,6 +154,9 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
           if (['DEAL', 'SELLER_CAMPAIGN'].includes(p.type)) {
             // Precio libre: se baja al 999 de abajo del escalón (ML deja bajar), si no pasa el 20%.
             const orig = num(p.original_price), dn = z[2];
+            // Si ya está en la cola de tandas (se va a poner con el precio nuevo, fuera de la zona), no se toca acá.
+            const enCola = await env.DB.prepare("SELECT 1 FROM promo_cola WHERE corrida = ? AND item = ? AND promo_id = ? AND estado IN ('pend','sacada')").bind(st.corrida, id, p.id).first();
+            if (enCola) continue;
             if (!(orig > 0) || (orig - dn) / orig * 100 > 20 + 1e-9) { L.errores.push(`${id} ${nom} $${Math.round(pr)}: bajar a ${dn} pasaría el 20%`); continue; }
             await mlSend(env, 'PUT', `/seller-promotions/items/${id}?app_version=v2`, { promotion_id: p.id, promotion_type: p.type, deal_price: dn });
             L.bajadas.push(`${id} ${nom} $${Math.round(pr)} → $${dn}`);
