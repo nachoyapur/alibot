@@ -290,10 +290,16 @@ export function armarResumen(st, filas) {
   if (cb && cb.filas && cb.filas.length) {
     const tot = cb.total || 0, pc = n => tot ? ` (${coma(100 * n / tot)}%)` : '';
     L.push('', `📊 <b>Publicaciones con la promo activa</b>${tot ? ` (de ${tot} activas)` : ''}`);
+    L.push('<i>Elegibles = con la promo + propuestas sin sumar. Entre las sin sumar están también las que las reglas dejan afuera (más de 15% propio).</i>');
     for (const f of [...cb.filas].sort((a, b) => (b.activas || 0) - (a.activas || 0))) {
       if (f.error) { L.push(`• ${esc(f.nombre)}: no pude contar`); continue; }
-      L.push(`• ${esc(f.nombre)}: ${f.activas}${pc(f.activas)}${f.propuestas ? ` · ${f.propuestas} propuestas sin sumar` : ''}`);
+      const eleg = (f.activas || 0) + (f.propuestas || 0);
+      const pe = eleg ? ` · <b>${coma(100 * f.activas / eleg)}% de ${eleg} elegibles</b>` : '';
+      const antes = f.pctAntes !== undefined && f.pctAntes !== null ? ` (antes ${coma(f.pctAntes)}%)` : '';
+      L.push(`${f.cayo ? '⚠️' : '•'} ${esc(f.nombre)}: ${f.activas}${pc(f.activas)}${pe}${f.cayo ? antes : ''}${f.propuestas ? ` · ${f.propuestas} sin sumar` : ''}`);
     }
+    const cay = cb.filas.filter(f => f.cayo);
+    if (cay.length) L.push(`⚠️ <b>Bajó 10 puntos o más contra la corrida anterior:</b> ${cay.map(f => esc(f.nombre)).join(', ')}. Puede ser que algo no se esté cargando.`);
   }
   if (st.otros && st.otros.length) L.push('', `Promos de otros tipos que no toco: ${st.otros.slice(0, 6).map(esc).join(', ')}`);
   for (const a of (st.avisos || []).slice(0, 8)) L.push('', `⚠️ ${esc(a)}`);
@@ -364,6 +370,30 @@ export function makePromos(d) {
       L.push(`⏰ ${que} <b>${esc(p.name || p.id)}</b> (${esc(p.id)}) vence el <b>${fecha(p.finish_date)}</b>${p.id === propia ? '. Es la que llena el bot todos los días: hay que crear la que la reemplaza.' : '.'}`);
     }
     if (L.length && d.sendTelegram) { c.n++; await d.sendTelegram(env, '📣 <b>Promos y cupones</b>\n\n' + L.join('\n\n'), {}, chat); }
+  }
+
+  // Historial de cobertura (pedido de Tobias, 14/12/2026): por día y por campaña, cuántas publicaciones son elegibles
+  // (con la promo activa + propuestas sin sumar) y cuántas tienen la promo. Compara con la última corrida anterior
+  // y marca las campañas donde el % cayó 10 puntos o más, para detectar si algo dejó de cargarse.
+  async function guardarCobertura(c, st) {
+    const cb = st.cob; if (!cb || !cb.filas || !cb.filas.length) return;
+    const DB = c.env.DB, dia = fechaAR();
+    await DB.prepare(`CREATE TABLE IF NOT EXISTS promo_cobertura (dia TEXT, promo TEXT, nombre TEXT, activas INTEGER, propuestas INTEGER,
+      PRIMARY KEY (dia, promo))`).run();
+    const st2 = [];
+    for (const f of cb.filas) {
+      if (f.error || !f.id) continue;
+      const prev = await DB.prepare('SELECT activas, propuestas, dia FROM promo_cobertura WHERE promo = ? AND dia < ? ORDER BY dia DESC LIMIT 1').bind(f.id, dia).first();
+      const eleg = (f.activas || 0) + (f.propuestas || 0);
+      f.elegibles = eleg; f.pct = eleg ? 100 * (f.activas || 0) / eleg : null;
+      if (prev) {
+        const e0 = (prev.activas || 0) + (prev.propuestas || 0);
+        f.pctAntes = e0 ? 100 * (prev.activas || 0) / e0 : null;
+        if (f.pct !== null && f.pctAntes !== null && f.pctAntes - f.pct >= 10) f.cayo = true;
+      }
+      st2.push(DB.prepare('INSERT OR REPLACE INTO promo_cobertura (dia, promo, nombre, activas, propuestas) VALUES (?,?,?,?,?)').bind(dia, f.id, f.nombre || '', f.activas || 0, f.propuestas || 0));
+    }
+    if (st2.length) { c.n++; await DB.batch(st2); }
   }
 
   // ------------------------------------------------------------ fases
@@ -586,13 +616,14 @@ export function makePromos(d) {
         const r = await get(c, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=${est}&app_version=v2&limit=1`);
         return (r && r.paging && Number(r.paging.total)) || ((r && r.results) || []).length;
       };
-      try { cb.filas.push({ nombre: p.name, tipo: p.type, activas: await cuantos('started'), propuestas: await cuantos('candidate').catch(() => null) }); }
+      try { cb.filas.push({ id: p.id, nombre: p.name, tipo: p.type, activas: await cuantos('started'), propuestas: await cuantos('candidate').catch(() => null) }); }
       catch (e) { cb.filas.push({ nombre: p.name, tipo: p.type, error: String(e.message).slice(0, 80) }); }
     },
 
     // 6. Resumen por Telegram.
     async resumen(c, st) {
       const filas = await filasDe(q(c, 'SELECT nombre, clase, estado, motivo, COUNT(*) AS n, SUM(plato) AS pl, MAX(pct) AS mx FROM promo_cand WHERE corrida = ? GROUP BY nombre, clase, estado, motivo', st.corrida));
+      await guardarCobertura(c, st).catch(e => console.error('historial cobertura', e));
       st.resumen = armarResumen(st, filas);
       st.fase = 'listo'; st.fin = Date.now();
       try { c.n++; await d.sendTelegram(c.env, st.resumen, {}, String(c.env.PROMOS_CHAT_ID || '').trim() || null); }
