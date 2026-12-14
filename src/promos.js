@@ -100,12 +100,15 @@ export function precioRedondo(orig, lo, hi, mn = null, mx = null) {
 
 // Escalones de ML (simulador de costos, 14/12/2026, montos con IVA): si el precio final cae en una de estas zonas
 // ganamos menos que justo debajo del escalón, así que se baja al 999 de abajo. Dependen del peso que cobra ML.
-const Z_ENVIO = [[300, 36620], [500, 37405], [1000, 38712], [2000, 39365], [3000, 40149], [5000, 42633], [10000, 45247]];
-const Z_ENVIO2 = [[1000, 50652], [3000, 50913], [5000, 51436], [10000, 51828]];
+// [peso hasta (g), fin de la zona, primer 499/999 de arriba que gana más]
+const Z_ENVIO = [[300, 36620, 36999], [500, 37405, 37499], [1000, 38712, 38999], [2000, 39365, 39499], [3000, 40149, 40499], [5000, 42633, 42999], [10000, 45247, 45499]];
+const Z_ENVIO2 = [[1000, 50652, 50999], [3000, 50913, 50999], [5000, 51436, 51499], [10000, 51828, 51999]];
+// Cada zona: [desde, hasta, bajar a (999 de abajo), subir a (499/999 de arriba)].
 export function zonasEvitar(pesoG, serv) {
   const w = pesoG > 0 ? pesoG : 2000; // sin peso cargado: 2 kg (lo típico en platos de sitio, individuales y vajilla)
-  const de = arr => (arr.find(x => w <= x[0]) || arr[arr.length - 1])[1];
-  return [[15000, serv ? 16813 : 16849, 14999], [24000, serv ? 24745 : 24760, 23999], [33000, de(Z_ENVIO), 32999], [50000, de(Z_ENVIO2), 49999]];
+  const de = arr => arr.find(x => w <= x[0]) || arr[arr.length - 1];
+  const e1 = de(Z_ENVIO), e2 = de(Z_ENVIO2);
+  return [[15000, serv ? 16813 : 16849, 14999, 16999], [24000, serv ? 24745 : 24760, 23999, 24999], [33000, e1[1], 32999, e1[2]], [50000, e2[1], 49999, e2[2]]];
 }
 // Peso que cobra ML (g): el mayor entre el real y el volumétrico (l×a×h / 4.000), de shipping.dimensions "LxAxH,peso".
 export function pesoFacturable(it) {
@@ -116,18 +119,30 @@ export function pesoFacturable(it) {
 export const esServilleta = it => /^MLA413649$/.test(String(it && it.category_id || '')) || /\bservilletas?\b/.test(norm(it && it.title)) && !/\b(plato|individual|mantel|set)\b/.test(norm(it && it.title));
 export const esIndividual = (...t) => t.some(x => /\bindividual(es)?\b/.test(norm(x)));
 
-// Precio final de la promo propia (reglas del 14/12/2026): lista − pct, redondeado hacia abajo al 499/999 y, si cae
-// en una zona a evitar, al 999 de debajo del escalón. Si el redondeo pasa el tope (precios chicos), queda sin redondear.
+// Precio final de la promo propia y de las campañas de precio libre (reglas del 14/12/2026, Tobias):
+//   - Apunta siempre al % de la regla (5%; 15% en platos de sitio) y redondea hacia abajo al 499/999.
+//   - Puede ir hasta el tope (15%; 18% en platos de sitio) solo para: llegar al 499/999, salir de una zona de escalón
+//     de ML, o entrar en el rango de precio que exige ML ("mejor 15% que nada").
+//   - Si para salir de la zona habría que pasar el tope, sube al primer 499/999 de arriba de la zona (gana más).
 export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = false, mn = null, mx = null } = {}) {
   if (!(orig > 0)) return null;
-  const t = orig * (100 - pct) / 100;
-  let c = Math.floor((t - 499) / 500) * 500 + 499, nota = '';
   const tope = plato ? PLATO_TOPE_REDONDO : TOPE_REDONDO;
-  if (c < 499 || (orig - c) / orig * 100 > tope + 1e-9) { c = Math.floor(t); nota = 'sin redondear'; }
-  for (const [a, b, dn] of zonasEvitar(pesoG, serv)) if (c >= a && c <= b) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; break; }
+  const desc = p => (orig - p) / orig * 100;
+  let t = orig * (100 - pct) / 100, nota = '';
+  if (mx !== null && mx > 0 && t > mx) { t = mx; nota = 'ML pide más descuento'; }
+  if (desc(t) > tope + 1e-9) return { precio: null, nota: `ML pide más de ${tope}% de descuento` };
+  let c = Math.floor((t - 499) / 500) * 500 + 499;
+  if (c < 499 || desc(c) > tope + 1e-9) { c = Math.floor(t); nota = [nota, 'sin redondear'].filter(Boolean).join(' · '); }
+  for (const [a, b, dn, up] of zonasEvitar(pesoG, serv)) {
+    if (c < a || c > b) continue;
+    if (desc(dn) <= tope + 1e-9 && !(mn !== null && mn > 0 && dn < mn)) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; }
+    else if (up < orig && !(mx !== null && mx > 0 && up > mx)) { c = up; nota = `subido a ${up} para salir de la zona de ${a}`; }
+    else return { precio: null, nota: `queda en la zona del escalón de ${a}` };
+    break;
+  }
   if (mx !== null && mx > 0 && c > mx) return { precio: null, nota: 'fuera del rango de ML' };
   if (mn !== null && mn > 0 && c < mn) return { precio: null, nota: 'fuera del rango de ML' };
-  return { precio: c, pct: r2((orig - c) / orig * 100), nota };
+  return { precio: c, pct: r2(desc(c)), nota };
 }
 
 export const esPlato = (...textos) => textos.some(t => /\bplatos? de sitio\b/.test(norm(t)));
@@ -179,6 +194,8 @@ export function decidir(tipo, c, promo, info) {
     if (pp && pp.precio) {
       return { sumar: true, clase: 'precio', pct: pp.pct, plato, precio: pp.precio, redondo: !pp.nota, body: { promotion_id: promo.id, promotion_type: tipo, deal_price: pp.precio } };
     }
+    // Sin precio posible dentro de 5–15% (15–18% en platos de sitio) o fuera de zona: no se suma.
+    if (pp) return saltar('precio', /rango|descuento/.test(pp.nota) ? 'fuera del rango de ML' : pp.nota, { plato });
     const pct = pct0;
     const precio = r2(orig * (100 - pct) / 100);
     if ((mn !== null && mn > 0 && precio < mn) || (mx !== null && mx > 0 && precio > mx)) {
