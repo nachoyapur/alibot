@@ -6,7 +6,7 @@
 //   - si hoy ya tiene menos descuento que la regla nueva, no lo toca.
 // /promos/reprecio (página) -> /promos/reprecio/paso?modo=simular|aplicar&nuevo=1
 // Guarda cada cambio en D1 (tabla promo_reprecio) con el precio de antes, para poder volver atrás.
-import { precioPromo, pesoFacturable, esServilleta, esPlato, zonasEvitar, PCT, PCT_PLATO } from './promos.js';
+import { precioPromo, pesoFacturable, esServilleta, esPDS, zonasEvitar, PCT, PCT_PLATO } from './promos.js';
 
 const POR_PASO = 50;
 // Subidas en tandas (pedido de Tobias, 14/12/2026): ML no deja subir el precio de una oferta cargada, así que se saca
@@ -36,7 +36,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   function decidir(it, info) {
     const orig = num(it.original_price), hoy = num(it.price);
     if (!(orig > 0) || !(hoy > 0)) return { accion: 'nada', nota: 'ML no informa los precios' };
-    const plato = esPlato(info && info.title, info && info.family_name);
+    const plato = esPDS(info && info.title, info && info.family_name);
     const pesoG = pesoFacturable(info), serv = esServilleta(info);
     const pp = precioPromo(orig, plato ? PCT_PLATO : PCT, { pesoG, serv, plato, mn: num(it.min_discounted_price), mx: num(it.max_discounted_price) });
     if (!pp || !pp.precio) return { accion: 'nada', nota: (pp && pp.nota) || 'sin precio nuevo' };
@@ -44,6 +44,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     if (Math.abs(pp.precio - hoy) < 1) return { accion: 'nada', nota: 'ya tiene el precio nuevo', nuevo: pp.precio };
     if (pp.precio > hoy) return { accion: 'subir', nuevo: pp.precio, nota: `${pp.pct}% de descuento${pp.nota ? ' · ' + pp.nota : ''}` };
     if (enZona) return { accion: 'bajar', nuevo: pp.precio, nota: `hoy está en la zona del escalón de $${enZona[0]}${pp.nota ? ' · ' + pp.nota : ''}` };
+    // Platos de sitio e individuales tienen que quedar entre 15% y 18%: si hoy tienen menos, se baja (ML deja bajar).
+    if (plato) return { accion: 'bajar', nuevo: pp.precio, nota: `platos de sitio e individuales al ${pp.pct}%${pp.nota ? ' · ' + pp.nota : ''}` };
     return { accion: 'nada', nota: 'hoy ya tiene menos descuento que la regla nueva', nuevo: pp.precio };
   }
 

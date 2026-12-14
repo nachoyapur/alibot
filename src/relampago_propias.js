@@ -21,7 +21,7 @@ const RANGO = { normal: [5, 12], plato: [15, 18] }; // antes 10–15 y 15–20 (
 const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ');
-const esPlato = (...t) => t.some(x => /\bplatos? de sitio\b/.test(norm(x)));
+const esPlato = (...t) => t.some(x => /\bplatos? de sitio\b|\bindividual(es)?\b/.test(norm(x))); // individuales cuentan como platos de sitio (14/12/2026)
 const diaAR = (n = 0) => new Date(Date.now() - 3 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

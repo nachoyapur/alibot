@@ -118,6 +118,8 @@ export function pesoFacturable(it) {
 }
 export const esServilleta = it => /^MLA413649$/.test(String(it && it.category_id || '')) || /\bservilletas?\b/.test(norm(it && it.title)) && !/\b(plato|individual|mantel|set)\b/.test(norm(it && it.title));
 export const esIndividual = (...t) => t.some(x => /\bindividual(es)?\b/.test(norm(x)));
+// Para Tobias los individuales también son platos de sitio (14/12/2026): mismas reglas de descuento.
+export const esPDS = (...t) => esPlato(...t) || esIndividual(...t);
 
 // Precio final de la promo propia y de las campañas de precio libre (reglas del 14/12/2026, Tobias):
 //   - Apunta siempre al % de la regla (5%; 15% en platos de sitio) y redondea hacia abajo al 499/999.
@@ -186,7 +188,7 @@ export function decidir(tipo, c, promo, info) {
     if (c.sub_type && c.sub_type !== 'FLEXIBLE_PERCENTAGE') return saltar('precio', `precio no editable (${c.sub_type})`);
     if (num(c.meli_percentage) > 0) return saltar('precio', 'campaña de precio libre con aporte de ML: revisar a mano');
     if (!info || !info.title) return saltar('precio', 'no pude leer el título de la publicación', { error: true });
-    const plato = esPlato(info.title, info.family_name);
+    const plato = esPDS(info.title, info.family_name);
     const pct0 = plato ? PCT_PLATO : PCT;
     const mn = num(c.min_discounted_price), mx = num(c.max_discounted_price);
     // Reglas del 14/12/2026: 5% (10% platos de sitio), 499/999 hacia abajo y sin caer en zonas de escalón de ML.

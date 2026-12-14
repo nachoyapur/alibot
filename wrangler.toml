@@ -97,7 +97,7 @@ PROMOS_PROPIA = "C-MLA2060903"
 # Día en que lo ya cargado en promos pasa solo a las reglas nuevas (5% / 15–18% platos de sitio). Si la corrida de ese día ya terminó, arranca apenas se publica.
 REPRECIO_FECHA = "2026-12-14"
 # Cambiar este número para repetir el repaso el mismo día.
-REPRECIO_VUELTA = "3"
+REPRECIO_VUELTA = "4"
 # Relámpago propias todos los días (src/relampago_propias.js): "on" las crea, "off" no hace nada.
 RELAMPAGO_MODE = "on"
 
