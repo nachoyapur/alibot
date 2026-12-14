@@ -137,8 +137,13 @@ export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = fal
   if (c < 499 || desc(c) > tope + 1e-9) { c = Math.floor(t); nota = [nota, 'sin redondear'].filter(Boolean).join(' · '); }
   for (const [a, b, dn, up] of zonasEvitar(pesoG, serv)) {
     if (c < a || c > b) continue;
-    if (desc(dn) <= tope + 1e-9 && !(mn !== null && mn > 0 && dn < mn)) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; }
-    else if (up < orig && !(mx !== null && mx > 0 && up > mx)) { c = up; nota = `subido a ${up} para salir de la zona de ${a}`; }
+    const dnOk = lim => desc(dn) <= lim + 1e-9 && !(mn !== null && mn > 0 && dn < mn);
+    // Subir solo si sigue teniendo el % mínimo de la regla (la promo propia exige 5%: probado el 14/12/2026).
+    const upOk = desc(up) >= pct - 1e-9 && up < orig && !(mx !== null && mx > 0 && up > mx);
+    if (dnOk(tope)) { c = dn; nota = `bajado a ${dn} para no pasar ${a}`; }
+    else if (upOk) { c = up; nota = `subido a ${up} para salir de la zona de ${a}`; }
+    // Si no hay otra forma de salir de la zona, se baja igual hasta 20% (simulador de costos: gana más que en la zona).
+    else if (dnOk(PLATO_MAX)) { c = dn; nota = `bajado a ${dn} para no pasar ${a} (más del tope: es la única forma de salir de la zona)`; }
     else return { precio: null, nota: `queda en la zona del escalón de ${a}` };
     break;
   }
