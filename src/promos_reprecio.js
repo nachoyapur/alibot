@@ -8,7 +8,7 @@
 // Guarda cada cambio en D1 (tabla promo_reprecio) con el precio de antes, para poder volver atrás.
 import { precioPromo, pesoFacturable, esServilleta, esPlato, zonasEvitar, PCT, PCT_PLATO } from './promos.js';
 
-const POR_PASO = 50;
+const POR_PASO = 25; // cada subida es sacar y volver a sumar: más lento
 
 export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   const json = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
@@ -36,6 +36,26 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     if (pp.precio > hoy) return { accion: 'subir', nuevo: pp.precio, nota: `${pp.pct}% de descuento${pp.nota ? ' · ' + pp.nota : ''}` };
     if (enZona) return { accion: 'bajar', nuevo: pp.precio, nota: `hoy está en la zona del escalón de $${enZona[0]}${pp.nota ? ' · ' + pp.nota : ''}` };
     return { accion: 'nada', nota: 'hoy ya tiene menos descuento que la regla nueva', nuevo: pp.precio };
+  }
+
+  // ML no deja SUBIR el precio de una oferta ya cargada (PRICE_GT_CURRENT, probado el 14/12/2026): hay que sacarla
+  // de la promo y volver a sumarla con el precio nuevo. Si al volver a sumarla ML la rechaza, se intenta dejarla
+  // como estaba (con el precio de antes) para que no quede afuera de la promo.
+  async function subir(env, p, it, nuevo) {
+    await mlSend(env, 'DELETE', `/seller-promotions/items/${it.id}?promotion_type=${p.type}&promotion_id=${p.id}&app_version=v2`);
+    await new Promise(z => setTimeout(z, 600));
+    const body = { promotion_id: p.id, promotion_type: p.type, deal_price: nuevo };
+    try { return await mlSend(env, 'POST', `/seller-promotions/items/${it.id}?app_version=v2`, body); }
+    catch (e1) {
+      await new Promise(z => setTimeout(z, 1500));
+      try { return await mlSend(env, 'POST', `/seller-promotions/items/${it.id}?app_version=v2`, body); }
+      catch (e2) {
+        let vuelta = '';
+        try { await mlSend(env, 'POST', `/seller-promotions/items/${it.id}?app_version=v2`, { ...body, deal_price: num(it.price) }); vuelta = 'quedó con el precio de antes'; }
+        catch (e3) { vuelta = 'OJO: quedó FUERA de la promo'; }
+        throw new Error(`no la pude volver a sumar con el precio nuevo (${String(e2.message || e2).slice(0, 90)}); ${vuelta}`);
+      }
+    }
   }
 
   async function paso(env, modo, nuevo, auto = null) {
@@ -67,7 +87,9 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       let resultado = x.accion === 'nada' ? 'sin cambios' : (modo === 'aplicar' ? '' : 'se haría');
       if (modo === 'aplicar' && x.accion !== 'nada') {
         try {
-          const rr = await mlSend(env, 'PUT', `/seller-promotions/items/${it.id}?app_version=v2`, { promotion_id: p.id, promotion_type: p.type, deal_price: x.nuevo });
+          let rr;
+          if (x.accion === 'bajar') rr = await mlSend(env, 'PUT', `/seller-promotions/items/${it.id}?app_version=v2`, { promotion_id: p.id, promotion_type: p.type, deal_price: x.nuevo });
+          else rr = await subir(env, p, it, x.nuevo);
           resultado = 'hecho';
           const rp = num(rr && rr.price); if (rp > 0 && Math.abs(rp - x.nuevo) > 1) x.nota = `ML lo dejó en ${rp} · ${x.nota}`;
           await new Promise(z => setTimeout(z, 200));
@@ -137,9 +159,10 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   // Automático (14/12/2026): el día REPRECIO_FECHA (AAAA-MM-DD), después de la corrida de promos de la mañana,
   // pasa sola todo lo ya cargado a las reglas nuevas (una vez). Un paso por minuto, en el cron.
   async function tick(env) {
-    const f = String(env.REPRECIO_FECHA || '').trim();
+    const f0 = String(env.REPRECIO_FECHA || '').trim();
     const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || hoy < f) return { nada: true };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f0) || hoy < f0) return { nada: true };
+    const f = f0 + (String(env.REPRECIO_VUELTA || '').trim() ? '#' + String(env.REPRECIO_VUELTA).trim() : ''); // otra vuelta el mismo día
     await tablas(env);
     const hecho = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'reprecio_auto'").first();
     if (hecho && hecho.v === f) return { nada: true };
@@ -148,8 +171,14 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       await env.DB.prepare("INSERT OR REPLACE INTO promo_kv (k, v) VALUES ('reprecio_auto', ?)").bind(f).run();
       return { nada: true };
     }
-    const r = await paso(env, 'aplicar', !(st && st.auto === f), f);
-    return { nada: false, ...r };
+    // Un paso por vez: si el anterior sigue corriendo (cada uno tarda), este minuto no hace nada.
+    const now = Date.now();
+    const lk = await env.DB.prepare("INSERT INTO promo_kv (k, v) VALUES ('reprecio_lock', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(promo_kv.v AS INTEGER) < ?").bind(String(now), now - 180000).run();
+    if (!lk.meta || !lk.meta.changes) return { nada: false, ocupado: true };
+    try {
+      const r = await paso(env, 'aplicar', !(st && st.auto === f), f);
+      return { nada: false, ...r };
+    } finally { await env.DB.prepare("DELETE FROM promo_kv WHERE k = 'reprecio_lock'").run(); }
   }
   return { handle, decidir, tick };
 }

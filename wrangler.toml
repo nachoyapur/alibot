@@ -96,6 +96,8 @@ PROMOS_CHAT_ID = "-5466301622"
 PROMOS_PROPIA = "C-MLA2060903"
 # Día en que lo ya cargado en promos pasa solo a las reglas nuevas (5% / 15–18% platos de sitio). Si la corrida de ese día ya terminó, arranca apenas se publica.
 REPRECIO_FECHA = "2026-12-14"
+# Cambiar este número para repetir el repaso el mismo día.
+REPRECIO_VUELTA = "2"
 # Relámpago propias todos los días (src/relampago_propias.js): "on" las crea, "off" no hace nada.
 RELAMPAGO_MODE = "on"
 
@@ -104,25 +106,26 @@ RELAMPAGO_MODE = "on"
 POPUP_MODE = "on"
 POPUP_CUPON = "PF2026"
 POPUP_TITULO = "$4.000 OFF en tu compra"
-POPUP_CONDICION = "Válido en compras desde $39.999."
+POPUP_CONDICION = "Válido en compras desde $59.999."
 PERFIT_CUENTA = "planetafiesta2"
 PERFIT_LISTA = "4k off nov 26"
-# Cupón de cada día de la semana, con cuenta regresiva hasta las 23:59 (el domingo va el de FINDE_*).
+# Cupón de cada día de la semana, con cuenta regresiva hasta las 23:59 (desde 14/12/2026 el domingo también va acá; FINDE26 dado de baja).
 # Días sin cupón acá = el de siempre (POPUP_CUPON, sin countdown). Colores opcionales: color, colorTag, colorTitulo.
 POPUP_SEMANA = '''{
-  "lunes":     {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $29.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
-  "martes":    {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999."},
-  "miercoles": {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $79.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
-  "jueves":    {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999."},
-  "viernes":   {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $29.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
-  "sabado":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $79.999.", "color": "#1F7A3E", "colorTag": "#B8860B"}
+  "lunes":     {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "martes":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "miercoles": {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999."},
+  "jueves":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "viernes":   {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "sabado":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "domingo":   {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999."}
 }'''
 # Cupones para fechas puntuales (le ganan a POPUP_SEMANA). Ej: [{"desde": "2026-12-24", "hasta": "2026-12-24", "cupon": "...", "titulo": "..."}]
 POPUP_TANDAS = '''[]'''
 # Pop-up del domingo (solo domingos, hora de Buenos Aires), con cuenta regresiva hasta las 23:59.
 # Si FINDE_CUPON está vacío, el finde sale el pop-up de siempre. FINDE_LISTA vacío = la misma lista de arriba.
 FINDE_MODE = "on"
-FINDE_CUPON = "FINDE26"
+FINDE_CUPON = ""
 FINDE_TITULO = "$5.000 OFF en tu compra"
 FINDE_CONDICION = "Válido en compras desde $39.999."
 FINDE_LISTA = ""
