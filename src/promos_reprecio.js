@@ -42,6 +42,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     if (!pp || !pp.precio) return { accion: 'nada', nota: (pp && pp.nota) || 'sin precio nuevo' };
     const enZona = zonasEvitar(pesoG, serv).find(([a, b]) => hoy >= a && hoy <= b);
     if (Math.abs(pp.precio - hoy) < 1) return { accion: 'nada', nota: 'ya tiene el precio nuevo', nuevo: pp.precio };
+    // Nunca menos del 5% de descuento (regla de Tobias): si hoy tiene menos, se baja (ML deja bajar).
+    if (pp.precio < hoy && (orig - hoy) / orig * 100 < PCT - 1e-9) return { accion: 'bajar', nuevo: pp.precio, nota: `tenía menos de ${PCT}% · ${pp.pct}%${pp.nota ? ' · ' + pp.nota : ''}` };
     if (pp.precio > hoy) return { accion: 'subir', nuevo: pp.precio, nota: `${pp.pct}% de descuento${pp.nota ? ' · ' + pp.nota : ''}` };
     if (enZona) return { accion: 'bajar', nuevo: pp.precio, nota: `hoy está en la zona del escalón de $${enZona[0]}${pp.nota ? ' · ' + pp.nota : ''}` };
     // Platos de sitio e individuales tienen que quedar entre 15% y 18%: si hoy tienen menos, se baja (ML deja bajar).
@@ -140,6 +142,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       T.fase = T.fase === 'pausa' ? 'elegir' : 'poner';
     }
     if (T.fase === 'elegir') {
+      // Ofertas que una versión anterior quería "subir por arriba" de la zona de escalón (con menos de 5%): ya no van.
+      await DB.prepare("UPDATE promo_cola SET estado = 'omitida', nota = 'regla vieja (subir por arriba de la zona): no se aplica' WHERE corrida = ? AND estado = 'pend' AND nota LIKE '%subido a%'").bind(st.corrida).run();
       const its = ((await DB.prepare("SELECT DISTINCT item FROM promo_cola WHERE corrida = ? AND estado = 'pend' LIMIT ?").bind(st.corrida, TANDA).all()).results || []).map(r => r.item);
       if (!its.length) { st.tandasFin = true; st.fin = true; await guardar(env, st); return await cierre(env, st); }
       T.items = its; T.n = (T.n || 0) + 1; T.fase = 'sacar';
