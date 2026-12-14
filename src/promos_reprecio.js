@@ -8,7 +8,14 @@
 // Guarda cada cambio en D1 (tabla promo_reprecio) con el precio de antes, para poder volver atrás.
 import { precioPromo, pesoFacturable, esServilleta, esPlato, zonasEvitar, PCT, PCT_PLATO } from './promos.js';
 
-const POR_PASO = 25; // cada subida es sacar y volver a sumar: más lento
+const POR_PASO = 50;
+// Subidas en tandas (pedido de Tobias, 14/12/2026): ML no deja subir el precio de una oferta cargada, así que se saca
+// de la promo y se vuelve a poner con el precio nuevo. Se hace por tandas de publicaciones, a lo largo del día:
+// saca las ofertas de la tanda, espera, las vuelve a poner con el precio nuevo y descansa antes de la próxima.
+const TANDA = 60;          // publicaciones por tanda (cada una puede estar en varias promos)
+const ESPERA_MIN = 5;      // entre sacar y volver a poner
+const PAUSA_MIN = 15;      // entre una tanda y la siguiente
+const OPS_TICK = 40;       // pedidos a ML por minuto como máximo
 
 export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
   const json = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
@@ -18,6 +25,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       env.DB.prepare('CREATE TABLE IF NOT EXISTS promo_kv (k TEXT PRIMARY KEY, v TEXT)'),
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS promo_reprecio (corrida TEXT, promo TEXT, item TEXT, titulo TEXT, lista REAL, antes REAL,
         despues REAL, accion TEXT, resultado TEXT, nota TEXT, ts INTEGER, PRIMARY KEY (corrida, promo, item))`),
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS promo_cola (corrida TEXT, promo_id TEXT, tipo TEXT, promo TEXT, item TEXT, antes REAL, nuevo REAL,
+        estado TEXT, intentos INTEGER DEFAULT 0, nota TEXT, ts INTEGER, PRIMARY KEY (corrida, promo_id, item))`),
     ]);
   }
   const leer = async env => { const r = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'reprecio'").first(); return r ? JSON.parse(r.v) : null; };
@@ -72,7 +81,10 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     }
     if (st.modo !== modo) return { error: `Hay una corrida en modo ${st.modo} sin terminar. Tocá "Empezar de nuevo".` };
     const p = st.promos[st.i];
-    if (!p) { st.fin = true; await guardar(env, st); return await cierre(env, st); }
+    if (!p) {
+      if (st.auto && st.modo === 'aplicar' && !st.tandasFin) { st.fase = 'tandas'; st.t = { fase: 'elegir' }; await guardar(env, st); return { tandas: true }; }
+      st.fin = true; await guardar(env, st); return await cierre(env, st);
+    }
     const r = await mlGet(env, `/seller-promotions/promotions/${p.id}/items?promotion_type=${p.type}&status=started&app_version=v2&limit=${POR_PASO}${st.sa ? '&search_after=' + encodeURIComponent(st.sa) : ''}`);
     const its = ((r && r.results) || []).filter(x => x && x.id);
     const info = new Map();
@@ -80,12 +92,16 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       const b = await mlGet(env, `/items?ids=${its.slice(k, k + 20).map(x => x.id).join(',')}&attributes=id,title,family_name,shipping,category_id`).catch(() => []);
       for (const x of b || []) if (x && x.code === 200 && x.body) info.set(x.body.id, x.body);
     }
-    const filas = [];
+    const filas = [], cola = [];
     for (const it of its) {
       const inf = info.get(it.id);
       const x = decidir(it, inf);
       let resultado = x.accion === 'nada' ? 'sin cambios' : (modo === 'aplicar' ? '' : 'se haría');
-      if (modo === 'aplicar' && x.accion !== 'nada') {
+      if (modo === 'aplicar' && x.accion === 'subir' && st.auto) {
+        resultado = 'en cola';
+        cola.push(env.DB.prepare('INSERT OR REPLACE INTO promo_cola (corrida, promo_id, tipo, promo, item, antes, nuevo, estado, intentos, nota, ts) VALUES (?,?,?,?,?,?,?,?,0,?,?)')
+          .bind(st.corrida, p.id, p.type, p.name, it.id, num(it.price), x.nuevo, 'pend', x.nota || '', Date.now()));
+      } else if (modo === 'aplicar' && x.accion !== 'nada') {
         try {
           let rr;
           if (x.accion === 'bajar') rr = await mlSend(env, 'PUT', `/seller-promotions/items/${it.id}?app_version=v2`, { promotion_id: p.id, promotion_type: p.type, deal_price: x.nuevo });
@@ -99,12 +115,61 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       if (resultado === 'error' && (st.errs || (st.errs = [])).length < 10) st.errs.push(`${it.id} (${p.name}): ${String(x.nota).split(' · ')[0].slice(0, 90)}`);
       filas.push({ promo: p.name, item: it.id, titulo: (inf && inf.title) || '', lista: num(it.original_price), antes: num(it.price), despues: x.nuevo ?? null, accion: x.accion, resultado, nota: x.nota || '' });
     }
+    if (cola.length) await env.DB.batch(cola);
     if (filas.length) await env.DB.batch(filas.map(f => env.DB.prepare(`INSERT OR REPLACE INTO promo_reprecio (corrida, promo, item, titulo, lista, antes, despues, accion, resultado, nota, ts)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(st.corrida, f.promo, f.item, f.titulo, f.lista, f.antes, f.despues, f.accion, f.resultado, f.nota, Date.now())));
     const sa = r && r.paging && (r.paging.search_after || r.paging.searchAfter);
     if (its.length && sa && sa !== st.sa) st.sa = sa; else { st.i++; st.sa = null; }
     await guardar(env, st);
     return { corrida: st.corrida, modo, promo: p.name, avance: `promo ${Math.min(st.i + 1, st.promos.length)} de ${st.promos.length}`, n: st.n, filas: filas.filter(f => f.accion !== 'nada') };
+  }
+
+  // Una vuelta de la máquina de tandas (un minuto de cron).
+  async function tandas(env, st) {
+    const T = st.t || (st.t = { fase: 'elegir' });
+    const now = Date.now(), DB = env.DB, pausa = ms => new Promise(z => setTimeout(z, ms));
+    const filas = async (estado, lim) => (await DB.prepare(`SELECT * FROM promo_cola WHERE corrida = ? AND estado = ? AND item IN (SELECT value FROM json_each(?)) LIMIT ?`)
+      .bind(st.corrida, estado, JSON.stringify(T.items || []), lim).all()).results || [];
+    const marcar = (f, estado, nota) => DB.prepare('UPDATE promo_cola SET estado = ?, intentos = ?, nota = ?, ts = ? WHERE corrida = ? AND promo_id = ? AND item = ?')
+      .bind(estado, f.intentos || 0, String(nota || f.nota || '').slice(0, 200), Date.now(), st.corrida, f.promo_id, f.item).run();
+    if (T.fase === 'pausa' || T.fase === 'espera') {
+      if (now < T.hasta) return { tanda: T.n, fase: T.fase, sigue: new Date(T.hasta - 3 * 3600e3).toISOString().slice(11, 16) };
+      T.fase = T.fase === 'pausa' ? 'elegir' : 'poner';
+    }
+    if (T.fase === 'elegir') {
+      const its = ((await DB.prepare("SELECT DISTINCT item FROM promo_cola WHERE corrida = ? AND estado = 'pend' LIMIT ?").bind(st.corrida, TANDA).all()).results || []).map(r => r.item);
+      if (!its.length) { st.tandasFin = true; st.fin = true; await guardar(env, st); return await cierre(env, st); }
+      T.items = its; T.n = (T.n || 0) + 1; T.fase = 'sacar';
+    }
+    let ops = 0;
+    if (T.fase === 'sacar') {
+      for (const f of await filas('pend', OPS_TICK)) {
+        ops++;
+        try { await mlSend(env, 'DELETE', `/seller-promotions/items/${f.item}?promotion_type=${f.tipo}&promotion_id=${f.promo_id}&app_version=v2`); await marcar(f, 'sacada'); }
+        catch (e) { await marcar(f, 'no_sacada', 'no la pude sacar: ' + String(e.message || e).slice(0, 120) + ' (quedó con el precio de antes)'); }
+        await pausa(150);
+      }
+      if (!(await filas('pend', 1)).length) { T.fase = 'espera'; T.hasta = Date.now() + ESPERA_MIN * 60e3; }
+    } else if (T.fase === 'poner') {
+      for (const f of await filas('sacada', OPS_TICK)) {
+        ops++;
+        const body = { promotion_id: f.promo_id, promotion_type: f.tipo, deal_price: f.nuevo };
+        try { await mlSend(env, 'POST', `/seller-promotions/items/${f.item}?app_version=v2`, body); await marcar(f, 'puesta'); }
+        catch (e) {
+          f.intentos = (f.intentos || 0) + 1;
+          if (f.intentos < 3) await marcar(f, 'sacada', 'reintento: ' + String(e.message || e).slice(0, 120));
+          else {
+            try { await mlSend(env, 'POST', `/seller-promotions/items/${f.item}?app_version=v2`, { ...body, deal_price: f.antes }); await marcar(f, 'vuelta', 'ML no aceptó el precio nuevo (' + String(e.message || e).slice(0, 100) + '): quedó con el de antes'); }
+            catch (e2) { await marcar(f, 'afuera', 'quedó FUERA de la promo: ' + String(e2.message || e2).slice(0, 120)); }
+          }
+        }
+        await pausa(150);
+      }
+      if (!(await filas('sacada', 1)).length) { T.fase = 'pausa'; T.hasta = Date.now() + PAUSA_MIN * 60e3; }
+    }
+    await guardar(env, st);
+    const quedan = (await DB.prepare("SELECT COUNT(DISTINCT item) n FROM promo_cola WHERE corrida = ? AND estado = 'pend'").bind(st.corrida).first()).n;
+    return { tanda: T.n, fase: T.fase, ops, publicaciones_que_faltan: quedan };
   }
 
   async function cierre(env, st) {
@@ -122,11 +187,15 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
       await guardar(env, st);
     }
     const noEd = st.noEditables.reduce((a, x) => a + (x.n || 0), 0);
+    const cc = Object.fromEntries(((await env.DB.prepare('SELECT estado, COUNT(*) n FROM promo_cola WHERE corrida = ? GROUP BY estado').bind(st.corrida).all()).results || []).map(r => [r.estado, r.n]));
+    const afuera = ((await env.DB.prepare("SELECT item, promo FROM promo_cola WHERE corrida = ? AND estado = 'afuera' LIMIT 15").bind(st.corrida).all()).results || []);
+    if (st.t) { st.n.subir = cc.puesta || 0; st.n.error = (cc.vuelta || 0) + (cc.no_sacada || 0) + (cc.afuera || 0); }
     const L = [`💲 <b>Reglas nuevas de descuento ${sim ? '(SIMULACIÓN, no se cambió nada)' : 'aplicadas'}</b>`,
       '5% general, 15–18% platos de sitio, 499/999 y sin caer en escalones de ML.', ''];
     L.push(`⚠️ <b>No se ${sim ? 'podrían' : 'pudieron'} editar: ${st.n.error + noEd}</b>`);
+    if (afuera.length) L.push(`🚨 <b>Quedaron FUERA de la promo: ${cc.afuera}</b> (${afuera.map(x => `${x.item} en ${x.promo}`).join(', ')}). Hay que volver a sumarlas a mano.`);
     if (st.n.error) {
-      L.push(`• ML rechazó el precio nuevo: ${st.n.error} (quedan con el precio de antes)`);
+      L.push(`• ML rechazó el precio nuevo: ${st.n.error - (cc.afuera || 0)} (quedan con el precio de antes)`);
       for (const x of st.errs || []) L.push(`   – ${x}`);
     }
     if (noEd) L.push(`• En campañas con aporte o relámpago, que ML no deja editar: ${noEd} (${st.noEditables.filter(x => x.n).map(x => `${x.name}: ${x.n}`).join(', ')}). Siguen como estaban hasta que terminen.`);
@@ -150,7 +219,8 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
         const hecho = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'reprecio_auto'").first();
         const est = await env.DB.prepare("SELECT v FROM promo_kv WHERE k = 'estado'").first();
         let carga = null; try { const e = JSON.parse(est.v); carga = { fase: e.fase, dia: e.dia, inicio: e.inicio, esperaHasta: e.esperaHasta || null }; } catch (e) {}
-        return json({ fecha: env.REPRECIO_FECHA || null, auto_hecho: hecho ? hecho.v : null, carga_de_promos: carga, estado: st && { ...st, errs: undefined }, totales: tot, errores: err });
+        const cola = (await env.DB.prepare('SELECT estado, COUNT(*) n, COUNT(DISTINCT item) pubs FROM promo_cola WHERE corrida = ? GROUP BY estado').bind(st ? st.corrida : '').all()).results;
+        return json({ cola, fecha: env.REPRECIO_FECHA || null, auto_hecho: hecho ? hecho.v : null, carga_de_promos: carga, estado: st && { ...st, errs: undefined }, totales: tot, errores: err });
       }
       if (p === '/promos/reprecio/paso') return json(await paso(env, url.searchParams.get('modo') === 'aplicar' ? 'aplicar' : 'simular', url.searchParams.get('nuevo') === '1'));
       return json({ error: 'ruta desconocida' });
@@ -176,6 +246,7 @@ export function makePromosReprecio({ mlGet, mlSend, sendTelegram }) {
     const lk = await env.DB.prepare("INSERT INTO promo_kv (k, v) VALUES ('reprecio_lock', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(promo_kv.v AS INTEGER) < ?").bind(String(now), now - 180000).run();
     if (!lk.meta || !lk.meta.changes) return { nada: false, ocupado: true };
     try {
+      if (st && st.auto === f && st.fase === 'tandas') return { nada: false, ...(await tandas(env, st)) };
       const r = await paso(env, 'aplicar', !(st && st.auto === f), f);
       return { nada: false, ...r };
     } finally { await env.DB.prepare("DELETE FROM promo_kv WHERE k = 'reprecio_lock'").run(); }
