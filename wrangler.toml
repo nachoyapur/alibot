@@ -93,7 +93,7 @@ PROMOS_PRUEBA = ""
 # ID del grupo de Telegram de promos, donde llega el resumen diario. Vacío = el mismo de las alertas de stock.
 PROMOS_CHAT_ID = "-5466301622"
 # Promo propia: si deja de figurar en ML, el resumen lo avisa (no se crea una nueva).
-PROMOS_PROPIA = "C-MLA1839231"
+PROMOS_PROPIA = "C-MLA2060903"
 # Relámpago propias todos los días (src/relampago_propias.js): "on" las crea, "off" no hace nada.
 RELAMPAGO_MODE = "on"
 
