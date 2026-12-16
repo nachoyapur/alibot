@@ -275,12 +275,8 @@ export function makeCarritos(d) {
     }
     const res = { modo, fecha: new Date().toISOString(), revisados: carritos.length, en_ventana: filas.length, enviados, filas: filas.slice(0, 100) };
     await env.KV.put(KV_ULTIMA, JSON.stringify(res));
-    const relevantes = filas.filter(f => /enviado|se mandaría|error/.test(f.estado));
-    if (relevantes.length) {
-      const L = [`🛒 <b>Carritos abandonados${modo === 'simular' ? ' (SIMULACIÓN, no se mandó nada)' : ''}</b>`,
-        ...relevantes.slice(0, 25).map(f => `• ${esc(f.nombre)} · $${Math.round(f.total).toLocaleString('es-AR')} · hace ${f.horas} h · ${esc(f.estado)}`)];
-      try { await avisar(env, L.join('\n').slice(0, 3900)); } catch {}
-    }
+    // Ya no se avisa en Telegram cada carrito enviado (pedido de Tobias, 16/12/2026): solo el resumen diario de
+    // resultados, el estado del número de WhatsApp y el aviso si los envíos se pausan. El detalle queda en /carritos.
     return res;
   }
 
