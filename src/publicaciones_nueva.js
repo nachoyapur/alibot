@@ -136,6 +136,9 @@ export function makePublicacionesNueva(d) {
 <title>Publicación nueva</title><style>body{font:15px system-ui;margin:16px;max-width:900px}label{display:block;margin:8px 0 2px}input{width:100%;font:inherit;padding:6px}button{font:inherit;padding:8px 14px;margin:12px 8px 12px 0}.err{color:#b00}.ok{color:#070}</style>
 <h2>Publicación nueva copiando otra</h2>
 <p>Copia categoría, precio, tipo, envío, atributos y descripción de la publicación de origen, y le pone una sola variante con las fotos de la variante elegida. No toca la publicación de origen.</p>
+<details open style="margin:8px 0;padding:8px;border:1px solid #ccc;border-radius:6px"><summary><b>Pegar datos</b> (opcional): pegá el bloque y tocá Cargar</summary>
+<textarea id="pegar" rows="8" style="width:100%;font:13px monospace" placeholder="origen: MLA...&#10;titulo: ...&#10;sku: ...&#10;categoria: MLA...&#10;sin codigo de barras: si&#10;stock: 10"></textarea>
+<button type="button" onclick="cargar()">Cargar en el formulario</button><span id="pm"></span></details>
 <label>Publicación de origen</label><input id="origen" value="${v('origen')}">
 <label>Variante de origen (id) · vacío si la publicación no tiene variantes</label><input id="variante" value="${v('variante')}">
 <label>Título nuevo (máx. 60)</label><input id="titulo" maxlength="60" value="${v('titulo')}">
@@ -152,6 +155,12 @@ export function makePublicacionesNueva(d) {
 <button onclick="correr('ver')">1. Revisar</button><button onclick="if(confirm('¿Publicar en Mercado Libre?'))correr('publicar')">2. Publicar</button>
 <div id="m"></div>
 <script>const key=${JSON.stringify(key || '')};
+// Pegar datos (17/12/2026): líneas "campo: valor" (o "campo = valor") que llenan el formulario.
+function cargar(){const alias={'origen':'origen','publicacion de origen':'origen','variante':'variante','variante de origen':'variante','titulo':'titulo','titulo nuevo':'titulo','nombre':'nombre','nombre de la variante':'nombre','gtin':'gtin','codigo de barras':'gtin','sku':'sku','sku nuevo':'sku','categoria':'categoria','stock':'stock','stock inicial':'stock','largo':'largo','ancho':'ancho','alto':'alto','peso':'peso','sin codigo de barras':'singtin','singtin':'singtin'};
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[()]/g,'').replace(/\\s+/g,' ').trim();let n=0;
+for(const l of document.getElementById('pegar').value.split(/\\n/)){const m=l.match(/^\\s*([^:=]+?)\\s*[:=]\\s*(.*)$/);if(!m)continue;const k=alias[norm(m[1])];if(!k)continue;const val=m[2].trim();
+if(k==='singtin'){document.getElementById('singtin').checked=/^(si|sí|s|true|1|x|tildado)$/i.test(val);}else{document.getElementById(k).value=val.replace(/\\s*(cm|g)$/i,'');}n++;}
+document.getElementById('pm').textContent=' '+n+' campos cargados. Revisá y tocá Revisar.';}
 async function correr(modo){const m=document.getElementById('m');m.textContent='Trabajando...';
 const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;
 const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
