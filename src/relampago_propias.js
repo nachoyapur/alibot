@@ -94,6 +94,9 @@ export function makeRelampagoPropias(d) {
     // 1b. Rehacer (17/12/2026): borrar las relámpago pendientes (de cualquier fecha) con menos unidades que las de ahora.
     while (st.fase === 'borrar' && pedidos < POR_PASO - 1) {
       const B = st.b;
+      // v2 (17/12): el primer intento devolvía OK pero ML no las borraba; se arranca de nuevo con promotion_id y control.
+      if (!B.v2) { Object.assign(B, { v2: true, i: 0, cola: null, ok: 0, nErr: 0, err: {}, revisadas: 0, quedaron: 0 }); }
+      if (B.revisadas >= 5 && B.quedaron >= B.revisadas) { B.corte = true; B.nota = 'ML responde OK pero no las borra'; st.fase = 'resumen'; break; }
       if (B.i >= st.items.length) { st.fase = 'cargar'; break; }
       if (B.ok === 0 && B.nErr >= 20) { B.corte = true; st.fase = 'cargar'; break; }   // ML no deja borrar: no insistir
       const [id, , , cant] = st.items[B.i];
@@ -102,12 +105,14 @@ export function makeRelampagoPropias(d) {
         try { if (pedidos) await dormir(250); pedidos++; arr = await mlGet(env, `/seller-promotions/items/${id}?app_version=v2`); }
         catch (e) { const t = txt(e); if (esFreno(t)) { await guardar(env, st); return { ...vista(st), espera: true }; } B.i++; continue; }
         B.cola = (Array.isArray(arr) ? arr : []).filter(p => p.type === 'LIGHTNING' && p.status === 'pending' && (p.ref_id || p.offer_id)
-          && !(Number(p.stock && p.stock.remaining_stock) >= (cant || STOCK_MIN))).map(p => p.ref_id || p.offer_id);
+          && !(Number(p.stock && p.stock.remaining_stock) >= (cant || STOCK_MIN))).map(p => [p.ref_id || p.offer_id, p.id || '']);
+        B.borrando = B.cola.map(c => c[0]); B.actual = id;
       }
       while (B.cola.length && pedidos < POR_PASO - 1) {
         try {
           await dormir(250); pedidos++;
-          await mlSend(env, 'DELETE', `/seller-promotions/items/${id}?promotion_type=LIGHTNING&offer_id=${encodeURIComponent(B.cola[0])}&app_version=v2`);
+          const [ref, pid] = B.cola[0];
+          await mlSend(env, 'DELETE', `/seller-promotions/items/${id}?promotion_type=LIGHTNING${pid ? '&promotion_id=' + encodeURIComponent(pid) : ''}&offer_id=${encodeURIComponent(ref)}&app_version=v2`);
           B.ok++;
         } catch (e) {
           const t = txt(e);
@@ -116,7 +121,19 @@ export function makeRelampagoPropias(d) {
         }
         B.cola.shift();
       }
-      if (!B.cola.length) { B.cola = null; B.i++; }
+      if (!B.cola.length) {
+        // Control en las primeras publicaciones: que de verdad no estén más.
+        if (B.borrando && B.borrando.length && B.revisadas < 5 && pedidos < POR_PASO - 1) {
+          try {
+            await dormir(1500); pedidos++;
+            const de = await mlGet(env, `/seller-promotions/items/${id}?app_version=v2`);
+            const siguen = (Array.isArray(de) ? de : []).filter(p => B.borrando.includes(p.ref_id || p.offer_id) && p.status === 'pending').length;
+            B.revisadas++; if (siguen) B.quedaron++;
+            B.control = (B.control || []).concat(`${id}: borré ${B.borrando.length}, siguen ${siguen}`).slice(-10);
+          } catch (e) { /* sin control */ }
+        }
+        B.cola = null; B.borrando = null; B.i++;
+      }
     }
     // 2. Cargar las dos franjas.
     const F = franjas(st.fecha);
@@ -164,7 +181,7 @@ export function makeRelampagoPropias(d) {
         `Publicaciones activas revisadas: ${st.items.length} (salteadas por stock menor a ${STOCK_MIN} u otro motivo: ${st.saltadas})`].filter(Boolean);
       if (st.b) {
         L.push('', `🗑 Relámpagos viejas borradas (para recargarlas con ${STOCK} unidades): ${st.b.ok}` + (st.b.nErr ? ` · no se pudieron borrar: ${st.b.nErr}` : ''));
-        if (st.b.corte) L.push('⚠️ ML no dejó borrar las relámpago viejas: se frenó el borrado.');
+        if (st.b.corte) L.push('⚠️ ML no dejó borrar las relámpago viejas: se frenó el borrado' + (st.b.nota ? ` (${st.b.nota})` : '') + '. No se recargó nada.');
         Object.entries(st.b.err).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([k, n]) => L.push(`• ${esc(k)}: ${n}`));
       }
       const er = Object.entries(st.errores).sort((a, b) => b[1] - a[1]);
@@ -177,9 +194,10 @@ export function makeRelampagoPropias(d) {
     return vista(st);
   }
 
-  const vista = st => ({ dia: st.dia, fecha: st.fecha, fase: st.fase, publicaciones: st.items.length, franja: st.franja, avance: st.i,
+  const vista = st => ({ dia: st.dia, fecha: st.fecha, fase: st.fase, publicaciones: (st.items || []).length, franja: st.franja, avance: st.i,
     ok: st.ok, subio: st.subio, ya: st.ya, errores: st.nErr, rehacer: !!st.rehacer,
-    borrado: st.b ? { avance: st.b.i, borradas: st.b.ok, errores: st.b.nErr, corte: !!st.b.corte } : null });
+    borrado: st.b ? { avance: st.b.i, borradas: st.b.ok, errores: st.b.nErr, corte: !!st.b.corte, nota: st.b.nota || null, actual: st.b.actual || null,
+      revisadas: st.b.revisadas || 0, quedaron: st.b.quedaron || 0, control: st.b.control || [] } : null });
 
   async function tick(env) {
     if (String(env.RELAMPAGO_MODE || 'off').trim() !== 'on') return { nada: true };
@@ -194,6 +212,7 @@ export function makeRelampagoPropias(d) {
     const pend = REHACER.filter(f => f > diaAR(0));
     for (const f of pend) {
       const m = await leer(env, f, true);
+      if (m && m.b && m.b.corte) return { nada: true };   // ML no dejó borrar: no se sigue con el resto de las fechas
       if (!m) return paso(env, true, f, true, f === pend[0]);
       if (m.fase !== 'listo') return paso(env, false, f, true);
     }
