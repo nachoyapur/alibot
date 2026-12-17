@@ -26,7 +26,7 @@ const REHACER = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'];
 // La API de ML responde OK al DELETE de relámpagos pero no las borra (probado 17/12/2026): las viejas se borran desde el
 // navegador de Tobias y el bot solo recarga. RECARGA_DESDE: hora AR desde la que arranca la recarga (ISO), para dar
 // tiempo al borrado.
-const RECARGA_DESDE = '2026-12-17T14:30:00-03:00';
+const RECARGA_DESDE = '2026-12-17T14:50:00-03:00';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ');
 const esPlato = (...t) => t.some(x => /\bplatos? de sitio\b|\bindividual(es)?\b/.test(norm(x))); // individuales cuentan como platos de sitio (14/12/2026)
