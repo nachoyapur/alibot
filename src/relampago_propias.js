@@ -213,5 +213,13 @@ async function go(f,nuevo){if(nuevo&&!f){alert('Elegí la fecha');return}const m
 const r=await fetch('/promos/relampagos/paso?key='+encodeURIComponent(key)+(f?'&fecha='+f:'')+(nuevo&&i===0?'&nuevo=1':''));const d=await r.json();m.textContent=JSON.stringify(d,null,2);
 if(d.error||d.fase==='listo')return;if(d.espera)await new Promise(z=>setTimeout(z,15000));}}</script>`;
   }
-  return { paso, tick, page };
+  // Solo lectura (17/12/2026): estado del día y del rehacer, para que Claude lo pueda mirar con la clave de lectura.
+  async function estado(env) {
+    const out = { diario: vista((await leer(env)) || {}), rehacer: {} };
+    for (const f of REHACER) { const m = await leer(env, f, true); out.rehacer[f] = m ? { ...vista(m), errores_carga: m.errores, errores_borrado: m.b ? m.b.err : null } : null; }
+    for (const f of [diaAR(0), diaAR(1), diaAR(2)]) { const m = await leer(env, f); if (m) out['manual_' + f] = vista(m); }
+    return out;
+  }
+
+  return { paso, tick, page, estado };
 }
