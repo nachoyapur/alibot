@@ -23,6 +23,10 @@ const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
 // Rehacer las ya programadas con el stock nuevo (Tobias, 17/12/2026): el cron solo borra las relámpago pendientes
 // con menos unidades que las de ahora y vuelve a cargar estas fechas, una por una. La primera fecha hace el borrado.
 const REHACER = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'];
+// La API de ML responde OK al DELETE de relámpagos pero no las borra (probado 17/12/2026): las viejas se borran desde el
+// navegador de Tobias y el bot solo recarga. RECARGA_DESDE: hora AR desde la que arranca la recarga (ISO), para dar
+// tiempo al borrado.
+const RECARGA_DESDE = '2026-12-17T14:30:00-03:00';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ');
 const esPlato = (...t) => t.some(x => /\bplatos? de sitio\b|\bindividual(es)?\b/.test(norm(x))); // individuales cuentan como platos de sitio (14/12/2026)
@@ -32,8 +36,8 @@ const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 export function makeRelampagoPropias(d) {
   const { mlGet, mlSend, sendTelegram } = d;
   const txt = e => String(e.message || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 200);
-  const clave = st => (st && st.rehacer ? `${KV_KEY}_r_${st.fecha}` : st && st.manual ? `${KV_KEY}_${st.fecha}` : KV_KEY);
-  const leer = async (env, fecha, rehacer = false) => { try { return JSON.parse((await env.KV.get(fecha ? `${KV_KEY}_${rehacer ? 'r_' : ''}${fecha}` : KV_KEY)) || 'null'); } catch { return null; } };
+  const clave = st => (st && st.rehacer ? `${KV_KEY}_r2_${st.fecha}` : st && st.manual ? `${KV_KEY}_${st.fecha}` : KV_KEY);
+  const leer = async (env, fecha, rehacer = false) => { try { return JSON.parse((await env.KV.get(fecha ? `${KV_KEY}_${rehacer ? 'r2_' : ''}${fecha}` : KV_KEY)) || 'null'); } catch { return null; } };
   const dormir = ms => new Promise(z => setTimeout(z, ms));
   const esFreno = t => /\b(403|429)\b|too many|rate limit|forbidden/i.test(t);
   const guardar = (env, st) => env.KV.put(clave(st), JSON.stringify(st));
@@ -209,11 +213,10 @@ export function makeRelampagoPropias(d) {
       if (m && m.manual && m.fase !== 'listo') return paso(env, false, f);
     }
     // Rehacer las fechas ya cargadas con el stock nuevo (17/12/2026), de a una; la primera que queda borra las viejas.
-    const pend = REHACER.filter(f => f > diaAR(0));
+    const pend = Date.now() >= Date.parse(RECARGA_DESDE) ? REHACER.filter(f => f > diaAR(0)) : [];
     for (const f of pend) {
       const m = await leer(env, f, true);
-      if (m && m.b && m.b.corte) return { nada: true };   // ML no dejó borrar: no se sigue con el resto de las fechas
-      if (!m) return paso(env, true, f, true, f === pend[0]);
+      if (!m) return paso(env, true, f, true, false);   // solo recarga (sin borrar por API)
       if (m.fase !== 'listo') return paso(env, false, f, true);
     }
     return { nada: true };
