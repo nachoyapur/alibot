@@ -20,6 +20,9 @@ const STOCK = 30;        // unidades por relámpago (antes 5; Tobias, 17/12/2026
 const STOCK_MIN = 5;     // con menos de esto no se carga relámpago
 const RANGO = { normal: [5, 12], plato: [15, 18] }; // antes 10–15 y 15–20 (Tobias, 14/12/2026)
 const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
+// Rehacer las ya programadas con el stock nuevo (Tobias, 17/12/2026): el cron solo borra las relámpago pendientes
+// con menos unidades que las de ahora y vuelve a cargar estas fechas, una por una. La primera fecha hace el borrado.
+const REHACER = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'];
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ');
 const esPlato = (...t) => t.some(x => /\bplatos? de sitio\b|\bindividual(es)?\b/.test(norm(x))); // individuales cuentan como platos de sitio (14/12/2026)
@@ -29,13 +32,15 @@ const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 export function makeRelampagoPropias(d) {
   const { mlGet, mlSend, sendTelegram } = d;
   const txt = e => String(e.message || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 200);
-  const clave = st => (st && st.manual ? `${KV_KEY}_${st.fecha}` : KV_KEY);
-  const leer = async (env, fecha) => { try { return JSON.parse((await env.KV.get(fecha ? `${KV_KEY}_${fecha}` : KV_KEY)) || 'null'); } catch { return null; } };
+  const clave = st => (st && st.rehacer ? `${KV_KEY}_r_${st.fecha}` : st && st.manual ? `${KV_KEY}_${st.fecha}` : KV_KEY);
+  const leer = async (env, fecha, rehacer = false) => { try { return JSON.parse((await env.KV.get(fecha ? `${KV_KEY}_${rehacer ? 'r_' : ''}${fecha}` : KV_KEY)) || 'null'); } catch { return null; } };
+  const dormir = ms => new Promise(z => setTimeout(z, ms));
+  const esFreno = t => /\b(403|429)\b|too many|rate limit|forbidden/i.test(t);
   const guardar = (env, st) => env.KV.put(clave(st), JSON.stringify(st));
 
-  function nuevo(fechaManual) {
+  function nuevo(fechaManual, rehacer = false, borrar = false) {
     const fecha = fechaManual || diaAR(DIAS_ADELANTE);
-    return { dia: diaAR(), fecha, manual: !!fechaManual, fase: 'lista', scroll: null, ids: [], items: [], i: 0, franja: 0, inicio: Date.now(),
+    return { dia: diaAR(), fecha, manual: !!fechaManual, rehacer, b: borrar ? { i: 0, cola: null, ok: 0, nErr: 0, err: {} } : null, fase: 'lista', scroll: null, ids: [], items: [], i: 0, franja: 0, inicio: Date.now(),
       ok: [0, 0], subio: 0, ya: 0, saltadas: 0, errores: {}, nErr: 0 };
   }
 
@@ -46,10 +51,10 @@ export function makeRelampagoPropias(d) {
   }
 
   // fechaManual (AAAA-MM-DD): corrida aparte para esa fecha, con su propio estado.
-  async function paso(env, forzar = false, fechaManual = null) {
+  async function paso(env, forzar = false, fechaManual = null, rehacer = false, borrar = false) {
     if (fechaManual && !/^\d{4}-\d{2}-\d{2}$/.test(fechaManual)) return { error: 'fecha inválida' };
-    let st = await leer(env, fechaManual);
-    if (forzar || !st || (!fechaManual && st.dia !== diaAR())) st = nuevo(fechaManual);
+    let st = await leer(env, fechaManual, rehacer);
+    if (forzar || !st || (!fechaManual && st.dia !== diaAR())) st = nuevo(fechaManual, rehacer, borrar);
     if (st.fase === 'listo') return vista(st);
     let pedidos = 0;
     // 1. Lista de publicaciones activas (con título, familia, precio y stock).
@@ -64,7 +69,7 @@ export function makeRelampagoPropias(d) {
       }
       // detalle de a 20
       const hechos = st.items.length + st.saltadas;
-      if (hechos >= st.ids.length) { st.fase = 'cargar'; break; }
+      if (hechos >= st.ids.length) { st.fase = st.b ? 'borrar' : 'cargar'; break; }
       const lote = st.ids.slice(hechos, hechos + 20);
       let r;
       try {
@@ -85,6 +90,33 @@ export function makeRelampagoPropias(d) {
       // ids que ML no devolvió
       const vistos = new Set((r || []).map(x => x.body && x.body.id));
       st.saltadas += lote.filter(i => !vistos.has(i)).length;
+    }
+    // 1b. Rehacer (17/12/2026): borrar las relámpago pendientes (de cualquier fecha) con menos unidades que las de ahora.
+    while (st.fase === 'borrar' && pedidos < POR_PASO - 1) {
+      const B = st.b;
+      if (B.i >= st.items.length) { st.fase = 'cargar'; break; }
+      if (B.ok === 0 && B.nErr >= 20) { B.corte = true; st.fase = 'cargar'; break; }   // ML no deja borrar: no insistir
+      const [id, , , cant] = st.items[B.i];
+      if (!B.cola) {
+        let arr;
+        try { if (pedidos) await dormir(250); pedidos++; arr = await mlGet(env, `/seller-promotions/items/${id}?app_version=v2`); }
+        catch (e) { const t = txt(e); if (esFreno(t)) { await guardar(env, st); return { ...vista(st), espera: true }; } B.i++; continue; }
+        B.cola = (Array.isArray(arr) ? arr : []).filter(p => p.type === 'LIGHTNING' && p.status === 'pending' && (p.ref_id || p.offer_id)
+          && !(Number(p.stock && p.stock.remaining_stock) >= (cant || STOCK_MIN))).map(p => p.ref_id || p.offer_id);
+      }
+      while (B.cola.length && pedidos < POR_PASO - 1) {
+        try {
+          await dormir(250); pedidos++;
+          await mlSend(env, 'DELETE', `/seller-promotions/items/${id}?promotion_type=LIGHTNING&offer_id=${encodeURIComponent(B.cola[0])}&app_version=v2`);
+          B.ok++;
+        } catch (e) {
+          const t = txt(e);
+          if (esFreno(t)) { await guardar(env, st); return { ...vista(st), espera: true }; }
+          B.nErr++; const k = t.slice(0, 120) || 'error'; B.err[k] = (B.err[k] || 0) + 1;
+        }
+        B.cola.shift();
+      }
+      if (!B.cola.length) { B.cola = null; B.i++; }
     }
     // 2. Cargar las dos franjas.
     const F = franjas(st.fecha);
@@ -130,6 +162,11 @@ export function makeRelampagoPropias(d) {
         `Con precio terminado en 499/999: ${st.redondo || 0}`,
         st.ya ? `Ya tenían relámpago en esa franja: ${st.ya}` : '',
         `Publicaciones activas revisadas: ${st.items.length} (salteadas por stock menor a ${STOCK_MIN} u otro motivo: ${st.saltadas})`].filter(Boolean);
+      if (st.b) {
+        L.push('', `🗑 Relámpagos viejas borradas (para recargarlas con ${STOCK} unidades): ${st.b.ok}` + (st.b.nErr ? ` · no se pudieron borrar: ${st.b.nErr}` : ''));
+        if (st.b.corte) L.push('⚠️ ML no dejó borrar las relámpago viejas: se frenó el borrado.');
+        Object.entries(st.b.err).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([k, n]) => L.push(`• ${esc(k)}: ${n}`));
+      }
       const er = Object.entries(st.errores).sort((a, b) => b[1] - a[1]);
       if (er.length) { L.push('', `<b>Rechazadas por ML: ${st.nErr}</b>`); er.slice(0, 6).forEach(([k, n]) => L.push(`• ${esc(k)}: ${n}`)); }
       const chat = String(env.PROMOS_CHAT_ID || '').trim() || null;
@@ -141,7 +178,8 @@ export function makeRelampagoPropias(d) {
   }
 
   const vista = st => ({ dia: st.dia, fecha: st.fecha, fase: st.fase, publicaciones: st.items.length, franja: st.franja, avance: st.i,
-    ok: st.ok, subio: st.subio, ya: st.ya, errores: st.nErr });
+    ok: st.ok, subio: st.subio, ya: st.ya, errores: st.nErr, rehacer: !!st.rehacer,
+    borrado: st.b ? { avance: st.b.i, borradas: st.b.ok, errores: st.b.nErr, corte: !!st.b.corte } : null });
 
   async function tick(env) {
     if (String(env.RELAMPAGO_MODE || 'off').trim() !== 'on') return { nada: true };
@@ -151,6 +189,13 @@ export function makeRelampagoPropias(d) {
     for (const f of [diaAR(0), diaAR(1), diaAR(2)]) {
       const m = await leer(env, f);
       if (m && m.manual && m.fase !== 'listo') return paso(env, false, f);
+    }
+    // Rehacer las fechas ya cargadas con el stock nuevo (17/12/2026), de a una; la primera que queda borra las viejas.
+    const pend = REHACER.filter(f => f > diaAR(0));
+    for (const f of pend) {
+      const m = await leer(env, f, true);
+      if (!m) return paso(env, true, f, true, f === pend[0]);
+      if (m.fase !== 'listo') return paso(env, false, f, true);
     }
     return { nada: true };
   }
