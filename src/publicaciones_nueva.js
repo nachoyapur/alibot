@@ -31,7 +31,11 @@ export function makePublicacionesNueva(d) {
     try { desc = (await mlGet(env, `/items/${origen}/description`)).plain_text || ''; } catch (e) { desc = ''; }
     // Se manda el texto (value_name): los value_id propios (MATERIAL, MODEL) ML no los resuelve en publicaciones nuevas.
     // PRODUCT_FEATURES y SHIPMENT_PACKING ML los ignora (no modificables), así que no se mandan.
-    const NO = ['PRODUCT_FEATURES', 'SHIPMENT_PACKING', 'SALE_FORMAT', 'SELLER_PACKAGE_LENGTH', 'SELLER_PACKAGE_WIDTH', 'SELLER_PACKAGE_HEIGHT', 'SELLER_PACKAGE_WEIGHT'];
+    const NO = ['PRODUCT_FEATURES', 'SHIPMENT_PACKING', 'SALE_FORMAT', 'SELLER_PACKAGE_LENGTH', 'SELLER_PACKAGE_WIDTH', 'SELLER_PACKAGE_HEIGHT', 'SELLER_PACKAGE_WEIGHT',
+      // Medidas que pone ML (no modificables) (17/12/2026).
+      'PACKAGE_DATA_SOURCE', 'PACKAGE_HEIGHT', 'PACKAGE_LENGTH', 'PACKAGE_WEIGHT', 'PACKAGE_WIDTH'];
+    // Condiciones de venta que ML no deja cargar en una publicación nueva (17/12/2026).
+    const NO_TERMS = ['PURCHASE_MAX_QUANTITY', 'ALL_METHODS_REBATE_PRICE'];
     const attributes = (it.attributes || [])
       .filter(a => !NO.includes(a.id) && (a.value_name || a.value_id))
       .map(a => (a.value_name ? { id: a.id, value_name: a.value_name } : { id: a.id, value_id: a.value_id }));
@@ -64,7 +68,7 @@ export function makePublicacionesNueva(d) {
       buying_mode: it.buying_mode,
       listing_type_id: it.listing_type_id,
       condition: it.condition,
-      sale_terms: (it.sale_terms || []).map(s => (s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name })),
+      sale_terms: (it.sale_terms || []).filter(s => !NO_TERMS.includes(s.id)).map(s => (s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name })),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: false, free_shipping: !!(it.shipping || {}).free_shipping },
       attributes,
       pictures: fotos.map(id => ({ id })),
@@ -108,7 +112,16 @@ export function makePublicacionesNueva(d) {
         let nueva = null; const errores = [];
         for (const [nom, b] of intentos) {
           try { nueva = await mlSend(env, 'POST', '/items', b); r.modelo = nom; break; }
-          catch (e) { errores.push(nom + ': ' + txt(e)); }
+          catch (e) {
+            errores.push(nom + ': ' + txt(e));
+            // Si ML rechaza alguna condición de venta, se saca y se reintenta una vez.
+            const malos = [...String(e.message || e).matchAll(/modify sale term ([A-Z_]+)/g)].map(x => x[1]);
+            if (malos.length) {
+              const b2 = { ...b, sale_terms: (b.sale_terms || []).filter(s => !malos.includes(s.id)) };
+              try { nueva = await mlSend(env, 'POST', '/items', b2); r.modelo = nom + ', sin ' + malos.join(', '); break; }
+              catch (e2) { errores.push(nom + ' sin ' + malos.join(', ') + ': ' + txt(e2)); }
+            }
+          }
         }
         // Si ML rechaza el código de barras por estar usado en otra categoría, se reintenta sin GTIN,
         // con EMPTY_GTIN_REASON "Otra razón" (el mismo valor que ya usa la cuenta en otras publicaciones).
