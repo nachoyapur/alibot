@@ -1,7 +1,7 @@
 // relampago_propias.js: crea todos los días ofertas relámpago propias (pedido de Tobias, 4/11/2026).
 //
 // Reglas de Tobias:
-//   - A todas las publicaciones activas que ML acepte, con 20 unidades (o lo que tengan, mínimo 5) (17/12/2026).
+//   - A todas las publicaciones activas que ML acepte, con 30 unidades (o lo que tengan, mínimo 5) (17/12/2026).
 //   - Descuento entre 5% y 12%; si el título o la familia dicen "plato(s) de sitio", entre 15% y 18% (14/12/2026).
 //     Se prueba primero con el mínimo (5% o 15%); si ML rechaza el precio, se prueba una vez con el máximo (12% o 18%).
 //   - Cada día carga las dos franjas (0 a 12 y 12 a 24) del día siguiente. A mano se puede cargar otra fecha (?fecha=).
@@ -16,7 +16,7 @@ import { precioRedondo, zonasEvitar } from './promos.js';
 
 const KV_KEY = 'relp_estado';
 const POR_PASO = 30;          // pedidos a ML por paso (el plan gratis corta en 50)
-const STOCK = 20;        // unidades por relámpago (antes 5; Tobias, 17/12/2026). Si la publicación tiene menos, se usa lo que tenga.
+const STOCK = 30;        // unidades por relámpago (antes 5; Tobias, 17/12/2026). Si la publicación tiene menos, se usa lo que tenga.
 const STOCK_MIN = 5;     // con menos de esto no se carga relámpago
 const RANGO = { normal: [5, 12], plato: [15, 18] }; // antes 10–15 y 15–20 (Tobias, 14/12/2026)
 const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
