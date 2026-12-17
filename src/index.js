@@ -70,9 +70,11 @@ import { makePromosFlujo } from './promos_flujo.js';
 import { makeLeer } from './leer.js';
 import { makeRelampagoPrueba } from './relampago_prueba.js';
 import { makeRelampagoPropias } from './relampago_propias.js';
+import { makePromosAlinear } from './promos_alinear.js';
 import { makeVentas } from './ventas.js';
 import { makeSeoUrls } from './seo_urls.js';
 import { makePopup } from './popup.js';
+import { makeBanners } from './banners.js';
 import { makePromosTn } from './promos_tn.js';
 import { makeImagenes } from './imagenes.js';
 import { makeCarritos } from './carritos.js';
@@ -85,6 +87,7 @@ import { makePanel } from './panel.js';
 import { pagina as bismPagina } from './bism_prueba.js';
 import { makePanelExtra } from './panel_extra.js';
 import { makeEnviosHoja } from './envios_hoja.js';
+import { makeMayoPerfit } from './mayo_perfit.js';
 
 const ML = 'https://api.mercadolibre.com';
 const AUTH = 'https://auth.mercadolibre.com.ar/authorization';
@@ -127,6 +130,8 @@ export default {
 
       // Pop-up de newsletter de la tienda (src/popup.js, 13/11/2026).
       if (path === '/popup.js' || path.startsWith('/popup/')) return popup.handle(req, env, url);
+      // Banners con productos marcados en la página de inicio (src/banners.js, 16/12/2026).
+      if (path === '/banners.js' || path.startsWith('/banners/')) return banners.handle(req, env, url, ctx);
 
       // /img/ml/D_xxx-I.jpg: devuelve una foto pública de Mercado Libre (para las miniaturas de los dashboards). Solo fotos de mlstatic, sin clave.
       if (path.startsWith('/img/ml/')) {
@@ -190,7 +195,7 @@ export default {
             || path.startsWith('/promos/') || path.startsWith('/publicaciones/') || path.startsWith('/publicidad/') || path.startsWith('/ventas/'));
         // Solo lectura para Claude (5/12/2026): ver el estado del bot de preguntas y probar respuestas sin publicar nada.
         const lecturaOk = !!env.LECTURA_KEY && req.headers.get('x-clave') === env.LECTURA_KEY
-          && ['/preguntas/estado', '/preguntas/faltantes', '/preguntas/probar', '/promos/reprecio/estado'].includes(path);
+          && ['/preguntas/estado', '/preguntas/faltantes', '/preguntas/probar', '/promos/reprecio/estado', '/promos/relampagos/estado', '/promos/alinear/estado'].includes(path);
         if (!hermanoOk && !lecturaOk && (!env.ADMIN_KEY || k !== env.ADMIN_KEY)) {
           return new Response('no autorizado', { status: 401 });
         }
@@ -420,6 +425,8 @@ export default {
       // Lectura genérica de promos, solo GET (src/promos_api.js, 4/11/2026).
       if (path === '/promos/api') return json(await promosApi.api(env, url.searchParams.get('path') || ''));
       if (path === '/promos/relampagos') return new Response(relampagoPropias.page(url.searchParams.get('key')), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      if (path === '/promos/alinear/estado') return json(await promosAlinear.estado(env));
+      if (path === '/promos/relampagos/estado') return json(await relampagoPropias.estado(env));
       if (path === '/promos/relampagos/paso') {
         try { return json(await relampagoPropias.paso(env, url.searchParams.get('nuevo') === '1', url.searchParams.get('fecha') || null)); } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
       }
@@ -476,6 +483,12 @@ export default {
     // Cada parte corre dentro de salud.vigilar (src/salud.js, 4/12/2026): si falla avisa por Telegram y queda anotado
     // para el parte diario. vigilar nunca tira error: si la parte falla devuelve null.
     const V = (m, fn) => salud.vigilar(env, m, fn);
+    // Clientes de la mayorista a la lista "mayo" de Perfit: una vez por día, de 7 a 8 de la mañana (10 UTC),
+    // de a tandas por minuto hasta terminar (src/mayo_perfit.js, 14/12/2026). Corre aparte para no frenar lo demás.
+    // La primera carga arranca apenas se hace el deploy (hasta que mayo_perfit:inicial queda marcada); después solo a las 7.
+    if (String(event.cron) === '* 0-2,10-23 * * *') ctx.waitUntil((async () => {
+      if (new Date().getUTCHours() === 10 || !(await env.KV.get('mayo_perfit:inicial'))) await V('mayo_perfit', () => mayoPerfit.tick(env));
+    })());
     // Cada 10 minutos: sincronización y el latido para el vigilante externo (salud.latido).
     if (event.cron === '*/10 * * * *') ctx.waitUntil(Promise.allSettled([V('sync', () => sync.tick(env)), salud.latido(env)]));
     else if (event.cron === '*/15 * * * *') ctx.waitUntil((async () => {
@@ -497,6 +510,8 @@ export default {
       const r = await V('promos', () => promos.tick(env, event.cron));
       // Reglas nuevas de descuento sobre lo ya cargado (una vez, el día REPRECIO_FECHA, src/promos_reprecio.js).
       const rp = (r && r.nada) ? await V('promos', () => promosReprecio.tick(env)) : null;
+      // Mismo precio en todas las promos de cada publicación (una vez, 17/12/2026, src/promos_alinear.js).
+      if (r && r.nada && rp && rp.nada) await V('promos', () => promosAlinear.tick(env));
       if (r && r.nada && rp && rp.nada) {
         const rep = await V('publicidad_reporte', () => publicidadReporte.tick(env));
         // Después del reporte, las relámpago propias del día (src/relampago_propias.js).
@@ -1374,6 +1389,7 @@ const imagenes = makeImagenes();
 const promosFlujo = makePromosFlujo({ mlGet, mlSend });
 const relampagoPrueba = makeRelampagoPrueba({ mlGet, mlSend });
 const relampagoPropias = makeRelampagoPropias({ mlGet, mlSend, sendTelegram });
+const promosAlinear = makePromosAlinear({ mlGet, mlSend, sendTelegram });
 
 // Pedidos a la API de Mercado Ads: llevan api-version 2 y no cortan en error (devuelven el status).
 async function adsFetch(env, method, path, body, apiVersion = '2') {
@@ -1412,9 +1428,12 @@ async function tgDoc(env, chatId, filename, content, caption = '') {
 const ventas = makeVentas({ tnFetch });
 const seoUrls = makeSeoUrls({ tnFetch });
 const popup = makePopup();
+const banners = makeBanners({ tnFetch });
 const promosTn = makePromosTn({ tnFetch });
 const carritos = makeCarritos({ tnFetch, sendTelegram });
 const enviosHoja = makeEnviosHoja({ tnFetch });
+// Clientes de la mayorista a la lista "mayo" de Perfit (src/mayo_perfit.js, 14/12/2026).
+const mayoPerfit = makeMayoPerfit({ sendTelegram });
 
 function json(obj) {
   return new Response(JSON.stringify(obj, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });

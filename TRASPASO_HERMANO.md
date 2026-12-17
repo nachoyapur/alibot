@@ -1,11 +1,19 @@
-# Traspaso: bot stock-alertas de PlanetaFiesta (al 26/11/2026)
+# Traspaso: bot stock-alertas de PlanetaFiesta (actualizado al 17/12/2026)
 
-Este documento es para el Claude del hermano de Tobias. Leelo entero antes de tocar algo. Después leé, en la misma carpeta, `README.md`, `traspaso_stock_alertas.md` (Mercado Libre: stock y preguntas) y `traspaso_sync_stock.md` (sincronización ML ↔ Tiendanube).
+Este documento es para el Claude del hermano de Tobias. Leelo entero antes de tocar algo.
+
+## Dónde está el código (desde el 17/12/2026: GitHub)
+
+- El código vive en GitHub: **https://github.com/nachoyapur/alibot** (repo privado). Esa es la copia que manda, siempre igual a lo que está publicado.
+- No hace falta que Tobias te pase la carpeta. La primera vez: `git clone https://github.com/nachoyapur/alibot.git ~/Documents/stock-alertas`.
+- **Antes de tocar algo:** `cd ~/Documents/stock-alertas && git pull`.
+- **Después de cada deploy:** `git add -A && git commit -m "qué cambió" && git push`, así Tobias (y su Claude) tienen lo mismo. Si no se sube, el próximo deploy de Tobias pisa tus cambios, y al revés.
+- Si `git pull` dice que hay cambios cruzados, no forzar nada: avisarle a Tobias. Después leé, en la misma carpeta, `README.md`, `traspaso_stock_alertas.md` (Mercado Libre: stock y preguntas) y `traspaso_sync_stock.md` (sincronización ML ↔ Tiendanube).
 
 ## Qué es
 
 - Worker de Cloudflare `stock-alertas`: https://stock-alertas.pfstock.workers.dev
-- Plan gratis de Cloudflare: máximo 50 pedidos externos por ejecución. Por eso las tareas largas avanzan de a pasos y guardan por dónde van.
+- Las tareas largas avanzan de a pasos (un poco por minuto, con los crons) y guardan por dónde van.
 - Datos: base D1 `stock-sync` (binding `DB`) y un KV (binding `KV`).
 - Toda la configuración está en `wrangler.toml` (variables y crons). Las rutas están en `src/index.js`.
 - Es un solo worker para dos cosas:
@@ -16,9 +24,9 @@ Este documento es para el Claude del hermano de Tobias. Leelo entero antes de to
 
 - **Nunca pedir ni pegar claves en el chat** (client secret, tokens, ADMIN_KEY, HERMANO_KEY, API keys). Los secretos se cargan con `npx wrangler secret put NOMBRE` y la Terminal los pide.
 - **Antes de cambiar un archivo:** dejar una copia `.bak-AAAAMMDD` al lado, después `node --check src/index.js` y correr las pruebas que correspondan (`pregtest.mjs`, `synctest.mjs`, `promotest.mjs`, `test_titulos.mjs`, `test_urls.mjs`, `test_sueltos.mjs`).
-- **Deploy:** `cd ~/Documents/stock-alertas` y después `npx wrangler deploy`. Comandos de a uno.
+- **Deploy:** `cd ~/Documents/stock-alertas && git pull && npx wrangler deploy && git push` (después de hacer commit de lo tuyo).
 - **No hacer deploy a la mañana (hasta ~11)**, porque corre la carga diaria de promos de ML, salvo que no haya cambios pendientes de otro lado.
-- **Una sola copia manda.** Si Tobias y su hermano tienen cada uno una copia de la carpeta, el último que hace deploy pisa lo del otro. Antes de hacer deploy, pedir la carpeta actualizada o coordinar quién sube.
+- **Una sola copia manda: la de GitHub.** Siempre `git pull` antes y `git push` después (ver arriba).
 - **No tocar lo que no se pidió:** alertas de stock, bot de preguntas y promos de ML están funcionando.
 - **La sincronización de stock está APAGADA** (`SYNC_MODE = "off"`) y nunca escribió stock real. No prenderla sin que Tobias lo pida.
 - Español simple y directo, sin guiones largos.
@@ -26,6 +34,7 @@ Este documento es para el Claude del hermano de Tobias. Leelo entero antes de to
 ## Claves para entrar a las páginas
 
 - `ADMIN_KEY`: abre todo. Es de Tobias.
+- `LECTURA_KEY` (archivo `.clave_lectura`, no está en GitHub): solo lectura con el encabezado `x-clave`. Tobias te la pasa por fuera del chat si la necesitás.
 - `HERMANO_KEY`: abre las páginas de Tiendanube (`/titulos`, `/titulos/...`, `/precios/...`, `/seo/...`, `/popup/estado`) y, desde el 26/11, las de Mercado Libre: `/promos/...`, `/publicaciones/...`, `/publicidad/...` y `/ventas/...`. **No** abre la sincronización de stock (`/sync/...`), el login de ML o Tiendanube (`/auth/...`, `/tn/start`), Telegram ni el diagnóstico.
 - Se usan agregando `?key=CLAVE` al final del link.
 
@@ -34,9 +43,14 @@ Este documento es para el Claude del hermano de Tobias. Leelo entero antes de to
 Todas las páginas que cambian algo tienen primero un botón que solo muestra (Ver / Simular) y otro que aplica. Ante la duda, Ver.
 
 ### Promos (`src/promos*.js`, `relampago_propias.js`)
-- La carga diaria corre sola desde las 7:00 y manda el resumen al grupo de Promos de Telegram. Reglas: nunca más de 15% a cargo propio (20% en platos de sitio de precio libre); 10% en campañas de precio propio (15% en platos de sitio); con aporte de ML solo si la parte propia es 15% o menos; precio final terminado en 499 o 999 cuando entra en la banda. Promo propia: `PROMOS_PROPIA` en `wrangler.toml`.
+- La carga diaria corre sola desde las 7:00 y manda el resumen al grupo de Promos de Telegram. Promo propia: `PROMOS_PROPIA` en `wrangler.toml` ("promo general", C-MLA2060903).
+- Reglas desde el 14/12/2026: en campañas de precio libre (promo propia, NAVIDAD, VERANO, etc.) siempre se intenta **5%**; puede ir hasta 15% solo para quedar en 499/999 o entrar en el rango que pide ML. Platos de sitio e individuales: 15% a 18%. Nunca menos de 5%. Con aporte de ML: parte propia hasta 15% en platos de sitio e individuales, 10% en el resto.
+- Escalones de envío de ML (`zonasEvitar` en `promos.js`): si el precio cae justo arriba de un escalón ($15.000, $24.000, $33.000, $50.000), se baja al 999 de abajo, aunque pase el tope (hasta 20%). Tobias lo aprobó: gana más que pagando el envío.
+- **Todas las promos de una publicación tienen que tener el mismo precio:** ML muestra la más barata, así que una promo más barata le gana a las demás (17/12/2026).
+- ML no deja SUBIR el precio de una oferta ya cargada: hay que sacarla de la promo y volver a sumarla. En publicaciones con variantes, ML tarda unos minutos en procesar la baja (error OFFER_SIBLING_CREATION_IN_PROCESS): esperar y reintentar.
 - `/promos/correr`: la misma corrida a mano (carga de verdad). `/promos/simular`: igual pero sin cargar nada.
-- `/promos/relampagos`: relámpago propias (5 u., 10% o 15%; platos de sitio 15% o 20%). Corre sola cada día para el día siguiente; desde la página se puede cargar o volver a correr una fecha.
+- `/promos/relampagos`: relámpago propias: **30 unidades** (o lo que tenga, mínimo 5), 5% a 12% (platos de sitio e individuales 15% a 18%). Corre sola cada día para el día siguiente; desde la página se puede cargar o volver a correr una fecha. ML rechaza muchas con "No candidates found": es normal.
+- **Las relámpago NO se pueden borrar por la API:** ML responde OK pero no las borra (probado el 17/12/2026). Se borran desde la Central de promociones de ML ("Dejar de participar"); en publicaciones con variantes, borrar una saca todas las de la familia.
 - `/promos/flujo`: pegar `MLA;precio de lista esperado;precio final[;mínimo]`. Pasos: 1 sacar promos, 2 cambiar precio de lista, 3 chequear, 4 aplicar promo propia, 5 sacar relámpagos con poco descuento, 6 crear relámpagos hasta una fecha. ML no deja modificar relámpagos, solo borrarlas.
 - `/promos/ajustar`: baja el precio dentro de la promo propia para las listas de `promos_ajustes*.js`.
 - `/promos/cuotas`: listado de cuotas.

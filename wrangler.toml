@@ -104,21 +104,24 @@ RELAMPAGO_MODE = "on"
 # Pop-up de newsletter de la tienda (src/popup.js): "on" lo muestra, "off" no.
 # Si POPUP_CUPON está vacío, el pop-up no aparece.
 POPUP_MODE = "on"
-POPUP_CUPON = "PF2026"
+POPUP_CUPON = "4MIL"
 POPUP_TITULO = "$4.000 OFF en tu compra"
-POPUP_CONDICION = "Válido en compras desde $59.999."
+POPUP_CONDICION = "Válido en compras desde $59.999"
 PERFIT_CUENTA = "planetafiesta2"
 PERFIT_LISTA = "4k off nov 26"
+# Clientes de la Tiendanube mayorista a esta lista de Perfit (src/mayo_perfit.js). Vacío = apagado.
+MAYO_PERFIT_LISTA = "mayo"
+MAYO_PERFIT_POR_VEZ = "80"
 # Cupón de cada día de la semana, con cuenta regresiva hasta las 23:59 (desde 14/12/2026 el domingo también va acá; FINDE26 dado de baja).
 # Días sin cupón acá = el de siempre (POPUP_CUPON, sin countdown). Colores opcionales: color, colorTag, colorTitulo.
 POPUP_SEMANA = '''{
-  "lunes":     {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
-  "martes":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
-  "miercoles": {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999."},
-  "jueves":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
-  "viernes":   {"cupon": "3K26",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999.", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
-  "sabado":    {"cupon": "6K26",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999.", "color": "#1F7A3E", "colorTag": "#B8860B"},
-  "domingo":   {"cupon": "PF2026", "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999."}
+  "lunes":     {"cupon": "3MIL",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "martes":    {"cupon": "6MIL",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "miercoles": {"cupon": "4MIL",   "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999"},
+  "jueves":    {"cupon": "6MIL",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "viernes":   {"cupon": "3MIL",   "titulo": "$3.000 OFF en tu compra", "condicion": "Válido en compras desde $39.999", "color": "#B8860B", "colorTag": "#1F7A3E", "colorTitulo": "#E52421"},
+  "sabado":    {"cupon": "6MIL",   "titulo": "$6.000 OFF en tu compra", "condicion": "Válido en compras desde $99.999", "color": "#1F7A3E", "colorTag": "#B8860B"},
+  "domingo":   {"cupon": "4MIL",   "titulo": "$4.000 OFF en tu compra", "condicion": "Válido en compras desde $59.999"}
 }'''
 # Cupones para fechas puntuales (le ganan a POPUP_SEMANA). Ej: [{"desde": "2026-12-24", "hasta": "2026-12-24", "cupon": "...", "titulo": "..."}]
 POPUP_TANDAS = '''[]'''
@@ -127,7 +130,7 @@ POPUP_TANDAS = '''[]'''
 FINDE_MODE = "on"
 FINDE_CUPON = ""
 FINDE_TITULO = "$5.000 OFF en tu compra"
-FINDE_CONDICION = "Válido en compras desde $39.999."
+FINDE_CONDICION = "Válido en compras desde $39.999"
 FINDE_LISTA = ""
 
 # Secretos (se cargan con `npx wrangler secret put NOMBRE`, no van acá):

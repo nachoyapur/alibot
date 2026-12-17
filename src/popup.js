@@ -32,6 +32,12 @@ export function makePopup() {
     if (path === '/popup.js') return script(env, url);
     if (path === '/popup/fondo.jpg') return fondo();
     if (path === '/popup/suscribir') return suscribir(req, env);
+    // Cupón que muestra hoy el pop-up, para el bot de WhatsApp (Lali). Es público: lo ve cualquiera en la tienda.
+    if (path === '/popup/hoy') {
+      const of = oferta(env);
+      const datos = activo(env) ? { activo: true, cupon: of.cupon, titulo: of.titulo, condicion: of.condicion, vence: of.cdt || '' } : { activo: false };
+      return new Response(JSON.stringify(datos), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    }
     if (path === '/popup/estado') {
       const k = url.searchParams.get('key');
       if (!((env.ADMIN_KEY && k === env.ADMIN_KEY) || (env.HERMANO_KEY && k === env.HERMANO_KEY))) return new Response('no autorizado', { status: 401 });
@@ -221,7 +227,9 @@ export function makePopup() {
 
   function script(env, url) {
     const base = `${url.protocol}//${url.host}`;
-    if (!activo(env)) return new Response('/* pop-up apagado */', { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    // Carga también los banners con productos marcados (src/banners.js), así no hay que tocar Google Tag Manager.
+    const cargaBanners = `(function(){try{var s=document.createElement('script');s.src=${JSON.stringify(base + '/banners.js')};s.async=true;document.head.appendChild(s)}catch(e){}})();`;
+    if (!activo(env)) return new Response(cargaBanners + '/* pop-up apagado */', { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
     const of = oferta(env);
     const cfg = {
       api: `${base}/popup/suscribir`,
@@ -239,7 +247,7 @@ export function makePopup() {
       cdt: of.cdt || '',
     };
     // wrangler envuelve las funciones con __name(); en el navegador no existe, así que lo definimos.
-    const js = `(function(){var __name=function(f){return f};(${cliente.toString()})(${JSON.stringify(cfg)});})();`;
+    const js = cargaBanners + `(function(){var __name=function(f){return f};(${cliente.toString()})(${JSON.stringify(cfg)});})();`;
     return new Response(js, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=120' } });
   }
 
@@ -275,6 +283,9 @@ function cliente(cfg) {
       '#pfpop-x{position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2);font-size:20px;line-height:34px;cursor:pointer;color:#333;padding:0}' +
       '#pfpop h2{margin:0 0 6px;font-size:32px;line-height:1.1;font-weight:800;color:var(--pfh,var(--pfc,#E52421));letter-spacing:-.5px}' +
       '#pfpop p{margin:0 0 14px;font-size:15px;line-height:1.35}' +
+      // Mínimo de compra destacado (14/12/2026).
+      '#pfpop .pfpop-cond{display:block;margin-top:8px;font-size:21px;line-height:1.25;font-weight:800;color:#222}' +
+      '#pfpop .pfpop-cond-sub{display:block;font-size:21px;font-weight:800;color:#222;margin-top:0}' +
       '#pfpop input[type=email]{width:100%;height:46px;border:1px solid #cfcfcf;border-radius:8px;padding:0 14px;font-size:16px;background:#fff;margin:0 0 10px}' +
       '#pfpop button.pfpop-btn{width:100%;height:48px;border:0;border-radius:8px;background:var(--pfc,#E52421);color:#fff;font-size:16px;font-weight:700;letter-spacing:.3px;cursor:pointer}' +
       '#pfpop button.pfpop-btn:disabled{opacity:.6;cursor:default}' +
@@ -338,7 +349,11 @@ function cliente(cfg) {
         };
         tick();
       }
-      if (cfg.condicion) bg.querySelector('.pfpop-cond').textContent = ' ' + cfg.condicion;
+      if (cfg.condicion) {
+        var pc = bg.querySelector('.pfpop-cond');
+        pc.textContent = String(cfg.condicion).replace(/\.\s*$/, '');
+        var sub = document.createElement('span'); sub.className = 'pfpop-cond-sub'; sub.textContent = 'No incluye envío'; pc.appendChild(sub);
+      }
       requestAnimationFrame(function () { bg.classList.add('pfpop-in'); });
       bg.addEventListener('click', function (e) { if (e.target === bg) cerrar(); });
       bg.querySelector('#pfpop-x').onclick = cerrar;
@@ -363,7 +378,7 @@ function cliente(cfg) {
               '<p class="pfpop-legal pfpop-cond2" style="margin-top:10px"></p>' +
               '<button class="pfpop-skip" type="button">Aplicar el descuento y seguir comprando</button>';
             inn.querySelector('.pfpop-code').textContent = d.cupon;
-            inn.querySelector('.pfpop-cond2').textContent = 'Ingresalo al finalizar tu compra.' + (cfg.condicion ? ' ' + cfg.condicion : '');
+            inn.querySelector('.pfpop-cond2').textContent = 'Ingresalo al finalizar tu compra.' + (cfg.condicion ? ' ' + String(cfg.condicion).replace(/\.\s*$/, '') + ' (no incluye envío).' : '');
             var cb = inn.querySelector('.pfpop-btn');
             cb.onclick = function () {
               try { navigator.clipboard.writeText(d.cupon); } catch (x) {}
