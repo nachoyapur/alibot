@@ -18,11 +18,13 @@ export function makePublicacionesNueva(d) {
     const stock = Math.max(0, parseInt(p.stock, 10) || 0);
     if (!/^MLA\d+$/.test(origen)) throw new Error('publicación de origen inválida');
     if (!titulo || titulo.length > 60) throw new Error('el título tiene que tener entre 1 y 60 caracteres');
-    if (!nombre) throw new Error('falta el nombre de la variante');
     const it = await mlGet(env, `/items/${origen}?include_attributes=all`);
-    const sv = (it.variations || []).find(v => String(v.id) === String(p.variante).trim());
+    // Origen sin variantes (17/12/2026): se copian las fotos de la publicación y no se arma variante.
+    const sinVar = !(it.variations || []).length;
+    const sv = sinVar ? { attributes: [], picture_ids: (it.pictures || []).map(x => x.id) } : (it.variations || []).find(v => String(v.id) === String(p.variante).trim());
     if (!sv) throw new Error(`no encontré la variante ${p.variante} en ${origen}`);
-    const attrId = ((sv.attribute_combinations || [])[0] || {}).id;
+    if (!sinVar && !nombre) throw new Error('falta el nombre de la variante');
+    const attrId = sinVar ? null : ((sv.attribute_combinations || [])[0] || {}).id;
     const fotos = sv.picture_ids || [];
     if (!fotos.length) throw new Error('la variante de origen no tiene fotos');
     let desc = '';
@@ -40,13 +42,23 @@ export function makePublicacionesNueva(d) {
     // Código de barras cargado a mano en la página: reemplaza al de la variante de origen.
     const gtin = String(p.gtin || '').replace(/\D/g, '');
     if (gtin) { const g = attributes.find(x => x.id === 'GTIN'); if (g) g.value_name = gtin; else attributes.push({ id: 'GTIN', value_name: gtin }); }
+    // SKU nuevo y "sin código de barras" (17/12/2026): para que la publicación nueva sea un producto distinto
+    // (stock propio, sin catálogo) y no herede marcas del original, como Supermercado.
+    const sku = String(p.sku || '').trim();
+    if (sku) { const s = attributes.find(x => x.id === 'SELLER_SKU'); if (s) s.value_name = sku; else attributes.push({ id: 'SELLER_SKU', value_name: sku }); }
+    if (p.singtin === true || p.singtin === 'si') {
+      for (let i = attributes.length - 1; i >= 0; i--) if (['GTIN', 'EMPTY_GTIN_REASON'].includes(attributes[i].id)) attributes.splice(i, 1);
+      attributes.push({ id: 'EMPTY_GTIN_REASON', value_name: 'Otra razón' });
+    }
+    const categoria = String(p.categoria || '').trim().toUpperCase();
+    if (categoria && !/^MLA\d+$/.test(categoria)) throw new Error('categoría inválida (tiene que ser MLA seguido de números)');
     // Medidas del paquete (obligatorias en el modelo nuevo). Se cargan en la página.
     const num = (x, def) => { const n = parseFloat(String(x || '').replace(',', '.')); return n > 0 ? n : def; };
     attributes.push({ id: 'SELLER_PACKAGE_LENGTH', value_name: num(p.largo, 35) + ' cm' }, { id: 'SELLER_PACKAGE_WIDTH', value_name: num(p.ancho, 35) + ' cm' },
       { id: 'SELLER_PACKAGE_HEIGHT', value_name: num(p.alto, 3) + ' cm' }, { id: 'SELLER_PACKAGE_WEIGHT', value_name: num(p.peso, 300) + ' g' });
     const body = {
       title: titulo,
-      category_id: it.category_id,
+      category_id: categoria || it.category_id,
       price: it.price,
       currency_id: it.currency_id,
       buying_mode: it.buying_mode,
@@ -56,8 +68,9 @@ export function makePublicacionesNueva(d) {
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: false, free_shipping: !!(it.shipping || {}).free_shipping },
       attributes,
       pictures: fotos.map(id => ({ id })),
-      variations: [{ attribute_combinations: [{ id: attrId, value_name: nombre }], price: it.price, available_quantity: stock, picture_ids: fotos }],
+      variations: sinVar ? [] : [{ attribute_combinations: [{ id: attrId, value_name: nombre }], price: it.price, available_quantity: stock, picture_ids: fotos }],
     };
+    if (sinVar) { delete body.variations; body.available_quantity = stock; }
     if (it.official_store_id) body.official_store_id = it.official_store_id;
     return { body, desc, origenTitulo: it.title };
   }
@@ -67,15 +80,24 @@ export function makePublicacionesNueva(d) {
     try {
       const a = await armar(env, p || {});
       r.origen = a.origenTitulo;
+      const v0r = (a.body.variations || [])[0];
       r.resumen = `Título: ${a.body.title} · $${a.body.price} · ${a.body.listing_type_id} · categoría ${a.body.category_id} · ` +
-        `variante "${a.body.variations[0].attribute_combinations[0].value_name}" con stock ${a.body.variations[0].available_quantity} y ${a.body.pictures.length} fotos · ` +
+        (v0r ? `variante "${v0r.attribute_combinations[0].value_name}" con stock ${v0r.available_quantity}` : `sin variantes, stock ${a.body.available_quantity}`) + ` y ${a.body.pictures.length} fotos · ` +
         `${a.body.attributes.length} atributos (${a.body.attributes.filter(x => /GTIN|SELLER_/.test(x.id)).map(x => x.id + ' ' + x.value_name).join(', ')}) · descripción ${a.desc ? 'copiada' : 'sin descripción'}`;
+      if (modo === 'ver') {
+        // Prueba en ML sin publicar (POST /items/validate): avisa si la categoría o algún dato no sirve.
+        const b = { ...a.body, family_name: a.body.title }; delete b.title;
+        if (b.variations && !b.variations.length) delete b.variations;
+        try { await mlSend(env, 'POST', '/items/validate', b); r.validacion = 'ML lo acepta'; }
+        catch (e) { r.validacion = 'ML marca: ' + txt(e); }
+      }
       if (modo === 'publicar') {
         // ML pasó algunas categorías al modelo "productos de usuario": no acepta variantes, pide family_name y stock
         // en la publicación. Se prueba primero ese modelo (el diseño va como atributo) y después el viejo con variantes.
-        const v0 = a.body.variations[0];
-        const up = { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
-          attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] };
+        const v0 = (a.body.variations || [])[0];
+        const up = v0 ? { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
+          attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] }
+          : { ...a.body, family_name: a.body.title };
         delete up.variations;
         const upSinTitulo = { ...up }; delete upSinTitulo.title;
         const sinEnvio = b => { const c = { ...b }; delete c.shipping; return c; };
@@ -115,10 +137,13 @@ export function makePublicacionesNueva(d) {
 <h2>Publicación nueva copiando otra</h2>
 <p>Copia categoría, precio, tipo, envío, atributos y descripción de la publicación de origen, y le pone una sola variante con las fotos de la variante elegida. No toca la publicación de origen.</p>
 <label>Publicación de origen</label><input id="origen" value="${v('origen')}">
-<label>Variante de origen (id)</label><input id="variante" value="${v('variante')}">
+<label>Variante de origen (id) · vacío si la publicación no tiene variantes</label><input id="variante" value="${v('variante')}">
 <label>Título nuevo (máx. 60)</label><input id="titulo" maxlength="60" value="${v('titulo')}">
-<label>Nombre de la variante</label><input id="nombre" value="${v('nombre')}">
+<label>Nombre de la variante · vacío si no tiene variantes</label><input id="nombre" value="${v('nombre')}">
 <label>Código de barras (GTIN), vacío = el de la variante de origen</label><input id="gtin" value="${v('gtin')}">
+<label><input type="checkbox" id="singtin" style="width:auto"> Publicar sin código de barras (producto nuevo, sin catálogo)</label>
+<label>SKU nuevo (vacío = el del origen)</label><input id="sku" value="${v('sku')}">
+<label>Categoría (vacío = la del origen; ej. MLA413649 = Cotillón > Descartables para Fiestas > Servilletas)</label><input id="categoria" value="${v('categoria')}">
 <label>Stock inicial</label><input id="stock" value="${v('stock') || '0'}">
 <label>Paquete: largo (cm)</label><input id="largo" value="${v('largo') || '35'}">
 <label>Paquete: ancho (cm)</label><input id="ancho" value="${v('ancho') || '35'}">
@@ -128,10 +153,10 @@ export function makePublicacionesNueva(d) {
 <div id="m"></div>
 <script>const key=${JSON.stringify(key || '')};
 async function correr(modo){const m=document.getElementById('m');m.textContent='Trabajando...';
-const p={};for(const n of ['origen','variante','titulo','nombre','gtin','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;
+const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;
 const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
 const d=await r.json();let h='';
-if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';
+if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';if(d.validacion)h+='<p class="'+(/acepta/.test(d.validacion)?'ok':'err')+'">'+d.validacion+'</p>';
 if(d.id)h+='<p class="ok">Publicada: <b>'+d.id+'</b> ('+d.estado+', '+(d.modelo||'')+') · título: '+(d.tituloFinal||'')+' · <a href="'+d.link+'" target="_blank">abrir</a> · descripción: '+(d.descripcion||'-')+'</p>';
 if(d.error)h+='<p class="err">Error: '+d.error+'</p>';m.innerHTML=h||'Listo.';}</script>`;
   }
