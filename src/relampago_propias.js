@@ -1,7 +1,7 @@
 // relampago_propias.js: crea todos los días ofertas relámpago propias (pedido de Tobias, 4/11/2026).
 //
 // Reglas de Tobias:
-//   - A todas las publicaciones activas que ML acepte, con 5 unidades.
+//   - A todas las publicaciones activas que ML acepte, con 20 unidades (o lo que tengan, mínimo 5) (17/12/2026).
 //   - Descuento entre 5% y 12%; si el título o la familia dicen "plato(s) de sitio", entre 15% y 18% (14/12/2026).
 //     Se prueba primero con el mínimo (5% o 15%); si ML rechaza el precio, se prueba una vez con el máximo (12% o 18%).
 //   - Cada día carga las dos franjas (0 a 12 y 12 a 24) del día siguiente. A mano se puede cargar otra fecha (?fecha=).
@@ -16,7 +16,8 @@ import { precioRedondo, zonasEvitar } from './promos.js';
 
 const KV_KEY = 'relp_estado';
 const POR_PASO = 30;          // pedidos a ML por paso (el plan gratis corta en 50)
-const STOCK = 5;
+const STOCK = 20;        // unidades por relámpago (antes 5; Tobias, 17/12/2026). Si la publicación tiene menos, se usa lo que tenga.
+const STOCK_MIN = 5;     // con menos de esto no se carga relámpago
 const RANGO = { normal: [5, 12], plato: [15, 18] }; // antes 10–15 y 15–20 (Tobias, 14/12/2026)
 const DIAS_ADELANTE = 1;   // cada día arma las de mañana (Tobias, 4/11/2026)
 
@@ -78,8 +79,8 @@ export function makeRelampagoPropias(d) {
       for (const x of r || []) {
         const b = x.body || {};
         const lista = Number(b.original_price || b.price);
-        if (!b.id || b.status !== 'active' || !(lista > 0) || !(b.available_quantity >= STOCK)) { st.saltadas++; continue; }
-        st.items.push([b.id, lista, esPlato(b.title, b.family_name) ? 1 : 0]);
+        if (!b.id || b.status !== 'active' || !(lista > 0) || !(b.available_quantity >= STOCK_MIN)) { st.saltadas++; continue; }
+        st.items.push([b.id, lista, esPlato(b.title, b.family_name) ? 1 : 0, Math.min(STOCK, b.available_quantity)]);
       }
       // ids que ML no devolvió
       const vistos = new Set((r || []).map(x => x.body && x.body.id));
@@ -89,7 +90,7 @@ export function makeRelampagoPropias(d) {
     const F = franjas(st.fecha);
     while (st.fase === 'cargar' && pedidos < POR_PASO - 1) {
       if (st.i >= st.items.length) { st.franja++; st.i = 0; if (st.franja >= 2) { st.fase = 'resumen'; break; } continue; }
-      const [id, lista, plato] = st.items[st.i];
+      const [id, lista, plato, cant] = st.items[st.i];
       const [lo, hi] = plato ? RANGO.plato : RANGO.normal;
       let hecho = false, ultimo = '';
       // Primero un precio terminado en 499/999 dentro de la banda (Tobias, 10/11/2026); si no hay o ML lo
@@ -109,7 +110,7 @@ export function makeRelampagoPropias(d) {
           if (pedidos) await new Promise(z => setTimeout(z, 250));
           pedidos++;
           await mlSend(env, 'POST', `/seller-promotions/items/${id}?app_version=v2`,
-            { promotion_type: 'LIGHTNING', deal_price: precio, stock: STOCK, start_date: F[st.franja][0], finish_date: F[st.franja][1] });
+            { promotion_type: 'LIGHTNING', deal_price: precio, stock: cant || STOCK_MIN, start_date: F[st.franja][0], finish_date: F[st.franja][1] });
           st.ok[st.franja]++; if (pct === hi) st.subio++; if (pct === 'r') st.redondo = (st.redondo || 0) + 1;
           hecho = true; break;
         } catch (e) {
@@ -128,7 +129,7 @@ export function makeRelampagoPropias(d) {
         `Con el descuento más alto (12%, o 18% en platos de sitio): ${st.subio}`,
         `Con precio terminado en 499/999: ${st.redondo || 0}`,
         st.ya ? `Ya tenían relámpago en esa franja: ${st.ya}` : '',
-        `Publicaciones activas revisadas: ${st.items.length} (salteadas por stock menor a ${STOCK} u otro motivo: ${st.saltadas})`].filter(Boolean);
+        `Publicaciones activas revisadas: ${st.items.length} (salteadas por stock menor a ${STOCK_MIN} u otro motivo: ${st.saltadas})`].filter(Boolean);
       const er = Object.entries(st.errores).sort((a, b) => b[1] - a[1]);
       if (er.length) { L.push('', `<b>Rechazadas por ML: ${st.nErr}</b>`); er.slice(0, 6).forEach(([k, n]) => L.push(`• ${esc(k)}: ${n}`)); }
       const chat = String(env.PROMOS_CHAT_ID || '').trim() || null;
