@@ -107,7 +107,7 @@ export function makePublicacionesNueva(d) {
         const b = v0 ? { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
           attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] }
           : { ...a.body, family_name: a.body.title };
-        delete b.variations; delete b.title; delete b.shipping;
+        delete b.variations; delete b.title; b.shipping = { mode: 'me2' };   // sin envío ML asume me1 y lo rechaza
         try { await mlSend(env, 'POST', '/items/validate', b); r.validacion = 'ML lo acepta'; }
         catch (e) { r.validacion = 'ML marca: ' + txt(e); }
       }
