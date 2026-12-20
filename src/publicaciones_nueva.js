@@ -101,8 +101,13 @@ export function makePublicacionesNueva(d) {
         `${a.body.attributes.length} atributos (${a.body.attributes.filter(x => /GTIN|SELLER_/.test(x.id)).map(x => x.id + ' ' + x.value_name).join(', ')}) · descripción ${a.desc ? (String(p.descripcion || '').trim() ? 'nueva' : 'copiada') : 'sin descripción'}`;
       if (modo === 'ver') {
         // Prueba en ML sin publicar (POST /items/validate): avisa si la categoría o algún dato no sirve.
-        const b = { ...a.body, family_name: a.body.title }; delete b.title;
-        if (b.variations && !b.variations.length) delete b.variations;
+        // Se valida igual que se publica: modelo "productos de usuario" (sin variantes; el diseño va como atributo y el
+        // stock en la publicación). Antes se validaba con variantes y ML marcaba "variations is invalid with family" (20/12/2026).
+        const v0 = (a.body.variations || [])[0];
+        const b = v0 ? { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
+          attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] }
+          : { ...a.body, family_name: a.body.title };
+        delete b.variations; delete b.title; delete b.shipping;
         try { await mlSend(env, 'POST', '/items/validate', b); r.validacion = 'ML lo acepta'; }
         catch (e) { r.validacion = 'ML marca: ' + txt(e); }
       }
