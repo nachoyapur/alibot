@@ -87,7 +87,7 @@ export function makePublicacionesNueva(d) {
     };
     if (sinVar) { delete body.variations; body.available_quantity = stock; }
     if (it.official_store_id) body.official_store_id = it.official_store_id;
-    return { body, desc, origenTitulo: it.title };
+    return { body, desc, origenTitulo: it.title, envioOrigen: it.shipping || null };
   }
 
   async function parte(env, modo, p) {
@@ -119,6 +119,32 @@ export function makePublicacionesNueva(d) {
           catch (e) { errs.push(txt(e)); }
         }
         if (!r.validacion) r.validacion = 'ML marca: ' + [...new Set(errs)].join(' | ');
+        // Diagnóstico (20/12/2026): si ninguna forma pasa, se prueba sacando una cosa por vez para encontrar el campo que
+        // ML no acepta ("body.invalid_fields" no dice cuál). Solo valida, no publica nada.
+        if (!r.validacion.startsWith('ML lo acepta')) {
+          const base = me2(sinT);
+          const pkg = /^SELLER_PACKAGE_/;
+          const pruebas = [
+            ['me2 completo', { mode: 'me2', local_pick_up: false, free_shipping: false }],
+            ['sin condiciones de venta', null, x => { delete x.sale_terms; }],
+            ['sin medidas del paquete', null, x => { x.attributes = x.attributes.filter(a => !pkg.test(a.id)); }],
+            ['sin el atributo del diseño', null, x => { if (v0) x.attributes = x.attributes.filter(a => a.id !== v0.attribute_combinations[0].id); }],
+            ['sin tienda oficial', null, x => { delete x.official_store_id; }],
+            ['sin fotos', null, x => { delete x.pictures; }],
+            ['solo marca, modelo, código y medidas', null, x => { x.attributes = x.attributes.filter(a => ['BRAND', 'MODEL', 'GTIN', 'SELLER_SKU', 'EMPTY_GTIN_REASON'].includes(a.id) || pkg.test(a.id)); }],
+            ['clásica (gold_special → free)', null, x => { x.listing_type_id = 'gold_special'; delete x.sale_terms; x.attributes = x.attributes.filter(a => ['BRAND', 'MODEL', 'GTIN', 'SELLER_SKU'].includes(a.id) || pkg.test(a.id)); }],
+          ];
+          r.diagnostico = [];
+          for (const [nom, envio, cambio] of pruebas) {
+            const x = JSON.parse(JSON.stringify(base));
+            if (envio) x.shipping = envio;
+            if (cambio) cambio(x);
+            try { await mlSend(env, 'POST', '/items/validate', x); r.diagnostico.push(nom + ': ACEPTA'); }
+            catch (e) { r.diagnostico.push(nom + ': ' + txt(e).slice(0, 160)); }
+          }
+          r.atributos = base.attributes.map(a => a.id + '=' + (a.value_name || a.value_id)).join(', ');
+          r.envioOrigen = JSON.stringify(a.envioOrigen);
+        }
       }
       if (modo === 'publicar') {
         // ML pasó algunas categorías al modelo "productos de usuario": no acepta variantes, pide family_name y stock
@@ -212,7 +238,7 @@ async function correr(modo){const m=document.getElementById('m');m.textContent='
 const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','precio','descripcion','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;p.fotos=FOTOS.map(f=>f.id);
 const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
 const d=await r.json();let h='';
-if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';if(d.validacion)h+='<p class="'+(/acepta/.test(d.validacion)?'ok':'err')+'">'+d.validacion+'</p>';
+if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';if(d.validacion)h+='<p class="'+(/acepta/.test(d.validacion)?'ok':'err')+'">'+d.validacion+'</p>';if(d.diagnostico)h+='<p><b>Diagnóstico (copiáselo a Claude):</b></p><pre style="white-space:pre-wrap;font:12px monospace;background:#f4f4f4;padding:8px">'+d.diagnostico.join('\\n')+'\\n\\natributos: '+(d.atributos||'')+'\\nenvío origen: '+(d.envioOrigen||'')+'</pre>';
 if(d.id)h+='<p class="ok">Publicada: <b>'+d.id+'</b> ('+d.estado+', '+(d.modelo||'')+') · título: '+(d.tituloFinal||'')+' · <a href="'+d.link+'" target="_blank">abrir</a> · descripción: '+(d.descripcion||'-')+'</p>';
 if(d.error)h+='<p class="err">Error: '+d.error+'</p>';m.innerHTML=h||'Listo.';}</script>`;
   }
