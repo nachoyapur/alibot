@@ -34,7 +34,7 @@ Todo pasa por stock-alertas: lee y escribe en Mercado Libre y Tiendanube (la may
 
 ### Cómo trabaja Claude con el bot
 
-Claude no corre adentro del bot: trabaja desde el chat. Cuando la Mac está vinculada al chat, Claude puede leer y editar la carpeta del código, correr pruebas, y consultar el bot en vivo con una clave de lectura (`.clave_lectura`). Con esa clave pide datos de Mercado Libre y Tiendanube a través del bot (`/leer/ml`, `/leer/tn`, `/leer/mayo`) sin poder cambiar nada. Los cambios reales los hace el bot cuando corre, el panel cuando alguien toca un botón, o el navegador de Tobi cuando Claude lo maneja.
+Claude no corre adentro del bot: trabaja desde el chat. Cuando la Mac está vinculada al chat, Claude puede leer y editar la carpeta del código, correr pruebas, y consultar el bot en vivo con una clave de lectura (`.clave_lectura`). Con esa clave pide datos de Mercado Libre y Tiendanube a través del bot (`/leer/ml`, `/leer/tn`, `/leer/mayo`) sin poder cambiar nada. Con `/leer/gcc` (solo esa clave) lee el sistema de gestión: ventas y compras en cuenta corriente, cobranzas, pagos, cheques y libro mayor (para el IVA), por ejemplo `/leer/gcc?metodo=ventas&desde=01/12/2026&hasta=20/12/2026&resumen=1`. Necesita los secretos `GCC_DB` y `GCC_TOKEN`. Los cambios reales los hace el bot cuando corre, el panel cuando alguien toca un botón, o el navegador de Tobi cuando Claude lo maneja.
 
 ## Lo que el bot hace solo
 
