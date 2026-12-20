@@ -25,7 +25,9 @@ export function makePublicacionesNueva(d) {
     if (!sv) throw new Error(`no encontré la variante ${p.variante} en ${origen}`);
     if (!sinVar && !nombre) throw new Error('falta el nombre de la variante');
     const attrId = sinVar ? null : ((sv.attribute_combinations || [])[0] || {}).id;
-    const fotos = sv.picture_ids || [];
+    // Fotos propias subidas desde la página (20/12/2026): si vienen, reemplazan a las del origen, en ese orden.
+    const propias = (Array.isArray(p.fotos) ? p.fotos : []).map(x => String(x).trim()).filter(x => /^[\w-]{6,80}$/.test(x)).slice(0, 12);
+    const fotos = propias.length ? propias : (sv.picture_ids || []);
     if (!fotos.length) throw new Error('la variante de origen no tiene fotos');
     let desc = '';
     try { desc = (await mlGet(env, `/items/${origen}/description`)).plain_text || ''; } catch (e) { desc = ''; }
@@ -155,7 +157,7 @@ export function makePublicacionesNueva(d) {
     return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Publicación nueva</title><style>body{font:15px system-ui;margin:16px;max-width:900px}label{display:block;margin:8px 0 2px}input{width:100%;font:inherit;padding:6px}button{font:inherit;padding:8px 14px;margin:12px 8px 12px 0}.err{color:#b00}.ok{color:#070}</style>
 <h2>Publicación nueva copiando otra</h2>
-<p>Copia categoría, precio, tipo, envío, atributos y descripción de la publicación de origen, y le pone una sola variante con las fotos de la variante elegida. No toca la publicación de origen.</p>
+<p>Copia categoría, precio, tipo, envío, atributos y descripción de la publicación de origen, y le pone una sola variante con las fotos de la variante elegida (o las que subas vos). No toca la publicación de origen.</p>
 <details open style="margin:8px 0;padding:8px;border:1px solid #ccc;border-radius:6px"><summary><b>Pegar datos</b> (opcional): pegá el bloque y tocá Cargar</summary>
 <textarea id="pegar" rows="8" style="width:100%;font:13px monospace" placeholder="origen: MLA...&#10;titulo: ...&#10;sku: ...&#10;categoria: MLA...&#10;sin codigo de barras: si&#10;stock: 10"></textarea>
 <button type="button" onclick="cargar()">Cargar en el formulario</button><span id="pm"></span></details>
@@ -169,6 +171,8 @@ export function makePublicacionesNueva(d) {
 <label>Categoría (vacío = la del origen; ej. MLA413649 = Cotillón > Descartables para Fiestas > Servilletas)</label><input id="categoria" value="${v('categoria')}">
 <label>Precio (vacío = el del origen)</label><input id="precio" value="${v('precio')}">
 <label>Descripción nueva (vacío = se copia la del origen)</label><textarea id="descripcion" rows="8" style="width:100%;font:13px system-ui"></textarea>
+<label>Fotos propias (opcional; si subís, se usan estas en vez de las del origen, en este orden; la primera es la principal)</label>
+<input type="file" id="archivos" accept="image/*" multiple onchange="subirFotos(this.files)"><div id="fotos" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"></div><span id="fm"></span>
 <label>Stock inicial</label><input id="stock" value="${v('stock') || '0'}">
 <label>Paquete: largo (cm)</label><input id="largo" value="${v('largo') || '35'}">
 <label>Paquete: ancho (cm)</label><input id="ancho" value="${v('ancho') || '35'}">
@@ -183,8 +187,13 @@ const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').
 for(const l of document.getElementById('pegar').value.split(/\\n/)){const m=l.match(/^\\s*([^:=]+?)\\s*[:=]\\s*(.*)$/);if(!m)continue;const k=alias[norm(m[1])];if(!k)continue;const val=m[2].trim();
 if(k==='singtin'){document.getElementById('singtin').checked=/^(si|sí|s|true|1|x|tildado)$/i.test(val);}else{document.getElementById(k).value=val.replace(/\\s*(cm|g)$/i,'');}n++;}
 document.getElementById('pm').textContent=' '+n+' campos cargados. Revisá y tocá Revisar.';}
+// Fotos propias (20/12/2026): se suben a ML apenas se eligen y se guardan los ids en orden.
+let FOTOS=[];function pintarFotos(){document.getElementById('fotos').innerHTML=FOTOS.map((f,i)=>'<div style="text-align:center;font:12px system-ui"><img src="'+f.url+'" style="width:90px;height:90px;object-fit:cover;border:1px solid #ccc"><br>'+(i+1)+' <a href="#" onclick="FOTOS.splice('+i+',1);pintarFotos();return false">quitar</a>'+(i?' <a href="#" onclick="const x=FOTOS.splice('+i+',1)[0];FOTOS.splice('+(i-1)+',0,x);pintarFotos();return false">◀</a>':'')+'</div>').join('')}
+async function subirFotos(fs){const fm=document.getElementById('fm');for(const f of fs){fm.textContent='Subiendo '+f.name+'...';const fd=new FormData();fd.append('file',f);
+const d=await fetch('/publicaciones/nueva/foto?key='+encodeURIComponent(key),{method:'POST',body:fd}).then(r=>r.json()).catch(e=>({error:String(e)}));
+if(d.error){fm.textContent='Error con '+f.name+': '+d.error;return}FOTOS.push(d);pintarFotos()}fm.textContent=FOTOS.length+' fotos listas.';document.getElementById('archivos').value=''}
 async function correr(modo){const m=document.getElementById('m');m.textContent='Trabajando...';
-const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','precio','descripcion','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;
+const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','precio','descripcion','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;p.fotos=FOTOS.map(f=>f.id);
 const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
 const d=await r.json();let h='';
 if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';if(d.validacion)h+='<p class="'+(/acepta/.test(d.validacion)?'ok':'err')+'">'+d.validacion+'</p>';

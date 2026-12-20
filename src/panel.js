@@ -189,7 +189,7 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
           const sin = s => String(s || '').split(clave).join('');
           iu.searchParams.delete('key');
           const prev = await env.DB.prepare('SELECT COUNT(*) n FROM panel_log WHERE email = ? AND accion = ? AND ts > ?').bind(u.email, k, new Date(Date.now() - 15 * 60e3).toISOString()).first();
-          await registrar(env, req, u, k, `${req.method} ${iu.pathname}${iu.search} → ${r.status}`, sin(new TextDecoder().decode(cuerpo)).slice(0, 20000), sin(txt).slice(0, 20000));
+          await registrar(env, req, u, k, `${req.method} ${iu.pathname}${iu.search} → ${r.status}`, (/multipart/i.test(req.headers.get('content-type') || '') ? '[archivo subido]' : sin(new TextDecoder().decode(cuerpo)).slice(0, 20000)), sin(txt).slice(0, 20000));
           if (!prev || !prev.n) await avisar(env, req, u, `🛠 Está usando <b>${esc(v.nombre)}</b> (${esc(iu.pathname)}).\nEl detalle de cada cambio queda en el historial del panel.`);
         }
         const rh = new Headers({ 'Content-Type': tipo || 'text/plain', 'Cache-Control': 'no-store' });
