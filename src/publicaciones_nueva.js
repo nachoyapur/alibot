@@ -29,6 +29,13 @@ export function makePublicacionesNueva(d) {
     if (!fotos.length) throw new Error('la variante de origen no tiene fotos');
     let desc = '';
     try { desc = (await mlGet(env, `/items/${origen}/description`)).plain_text || ''; } catch (e) { desc = ''; }
+    // Descripción y precio propios (20/12/2026): para productos que no son iguales al origen (ej. set sin porta).
+    const descNueva = String(p.descripcion || '').trim();
+    if (descNueva) desc = descNueva;
+    // "18.999" o "18999" o "18999,50": el punto con 3 cifras después es separador de miles.
+    const pTxt = String(p.precio || '').trim().replace(/^\$\s*/, '');
+    const precioNuevo = parseFloat(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(pTxt) ? pTxt.replace(/\./g, '').replace(',', '.') : pTxt.replace(',', '.'));
+    if (String(p.precio || '').trim() && !(precioNuevo > 0)) throw new Error('precio inválido');
     // Se manda el texto (value_name): los value_id propios (MATERIAL, MODEL) ML no los resuelve en publicaciones nuevas.
     // PRODUCT_FEATURES y SHIPMENT_PACKING ML los ignora (no modificables), así que no se mandan.
     const NO = ['PRODUCT_FEATURES', 'SHIPMENT_PACKING', 'SALE_FORMAT', 'SELLER_PACKAGE_LENGTH', 'SELLER_PACKAGE_WIDTH', 'SELLER_PACKAGE_HEIGHT', 'SELLER_PACKAGE_WEIGHT',
@@ -63,7 +70,7 @@ export function makePublicacionesNueva(d) {
     const body = {
       title: titulo,
       category_id: categoria || it.category_id,
-      price: it.price,
+      price: precioNuevo > 0 ? precioNuevo : it.price,
       currency_id: it.currency_id,
       buying_mode: it.buying_mode,
       listing_type_id: it.listing_type_id,
@@ -72,7 +79,7 @@ export function makePublicacionesNueva(d) {
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: false, free_shipping: !!(it.shipping || {}).free_shipping },
       attributes,
       pictures: fotos.map(id => ({ id })),
-      variations: sinVar ? [] : [{ attribute_combinations: [{ id: attrId, value_name: nombre }], price: it.price, available_quantity: stock, picture_ids: fotos }],
+      variations: sinVar ? [] : [{ attribute_combinations: [{ id: attrId, value_name: nombre }], price: precioNuevo > 0 ? precioNuevo : it.price, available_quantity: stock, picture_ids: fotos }],
     };
     if (sinVar) { delete body.variations; body.available_quantity = stock; }
     if (it.official_store_id) body.official_store_id = it.official_store_id;
@@ -87,7 +94,7 @@ export function makePublicacionesNueva(d) {
       const v0r = (a.body.variations || [])[0];
       r.resumen = `Título: ${a.body.title} · $${a.body.price} · ${a.body.listing_type_id} · categoría ${a.body.category_id} · ` +
         (v0r ? `variante "${v0r.attribute_combinations[0].value_name}" con stock ${v0r.available_quantity}` : `sin variantes, stock ${a.body.available_quantity}`) + ` y ${a.body.pictures.length} fotos · ` +
-        `${a.body.attributes.length} atributos (${a.body.attributes.filter(x => /GTIN|SELLER_/.test(x.id)).map(x => x.id + ' ' + x.value_name).join(', ')}) · descripción ${a.desc ? 'copiada' : 'sin descripción'}`;
+        `${a.body.attributes.length} atributos (${a.body.attributes.filter(x => /GTIN|SELLER_/.test(x.id)).map(x => x.id + ' ' + x.value_name).join(', ')}) · descripción ${a.desc ? (String(p.descripcion || '').trim() ? 'nueva' : 'copiada') : 'sin descripción'}`;
       if (modo === 'ver') {
         // Prueba en ML sin publicar (POST /items/validate): avisa si la categoría o algún dato no sirve.
         const b = { ...a.body, family_name: a.body.title }; delete b.title;
@@ -160,6 +167,8 @@ export function makePublicacionesNueva(d) {
 <label><input type="checkbox" id="singtin" style="width:auto"> Publicar sin código de barras (producto nuevo, sin catálogo)</label>
 <label>SKU nuevo (vacío = el del origen)</label><input id="sku" value="${v('sku')}">
 <label>Categoría (vacío = la del origen; ej. MLA413649 = Cotillón > Descartables para Fiestas > Servilletas)</label><input id="categoria" value="${v('categoria')}">
+<label>Precio (vacío = el del origen)</label><input id="precio" value="${v('precio')}">
+<label>Descripción nueva (vacío = se copia la del origen)</label><textarea id="descripcion" rows="8" style="width:100%;font:13px system-ui"></textarea>
 <label>Stock inicial</label><input id="stock" value="${v('stock') || '0'}">
 <label>Paquete: largo (cm)</label><input id="largo" value="${v('largo') || '35'}">
 <label>Paquete: ancho (cm)</label><input id="ancho" value="${v('ancho') || '35'}">
@@ -169,13 +178,13 @@ export function makePublicacionesNueva(d) {
 <div id="m"></div>
 <script>const key=${JSON.stringify(key || '')};
 // Pegar datos (17/12/2026): líneas "campo: valor" (o "campo = valor") que llenan el formulario.
-function cargar(){const alias={'origen':'origen','publicacion de origen':'origen','variante':'variante','variante de origen':'variante','titulo':'titulo','titulo nuevo':'titulo','nombre':'nombre','nombre de la variante':'nombre','gtin':'gtin','codigo de barras':'gtin','sku':'sku','sku nuevo':'sku','categoria':'categoria','stock':'stock','stock inicial':'stock','largo':'largo','ancho':'ancho','alto':'alto','peso':'peso','sin codigo de barras':'singtin','singtin':'singtin'};
+function cargar(){const alias={'origen':'origen','publicacion de origen':'origen','variante':'variante','variante de origen':'variante','titulo':'titulo','titulo nuevo':'titulo','nombre':'nombre','nombre de la variante':'nombre','gtin':'gtin','codigo de barras':'gtin','sku':'sku','sku nuevo':'sku','categoria':'categoria','stock':'stock','stock inicial':'stock','precio':'precio','precio nuevo':'precio','largo':'largo','ancho':'ancho','alto':'alto','peso':'peso','sin codigo de barras':'singtin','singtin':'singtin'};
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[()]/g,'').replace(/\\s+/g,' ').trim();let n=0;
 for(const l of document.getElementById('pegar').value.split(/\\n/)){const m=l.match(/^\\s*([^:=]+?)\\s*[:=]\\s*(.*)$/);if(!m)continue;const k=alias[norm(m[1])];if(!k)continue;const val=m[2].trim();
 if(k==='singtin'){document.getElementById('singtin').checked=/^(si|sí|s|true|1|x|tildado)$/i.test(val);}else{document.getElementById(k).value=val.replace(/\\s*(cm|g)$/i,'');}n++;}
 document.getElementById('pm').textContent=' '+n+' campos cargados. Revisá y tocá Revisar.';}
 async function correr(modo){const m=document.getElementById('m');m.textContent='Trabajando...';
-const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;
+const p={};for(const n of ['origen','variante','titulo','nombre','gtin','sku','categoria','precio','descripcion','stock','largo','ancho','alto','peso'])p[n]=document.getElementById(n).value;p.singtin=document.getElementById('singtin').checked;
 const r=await fetch('/publicaciones/nueva/parte?key='+encodeURIComponent(key)+'&modo='+modo,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
 const d=await r.json();let h='';
 if(d.origen)h+='<p>Origen: '+d.origen+'</p>';if(d.resumen)h+='<p>'+d.resumen+'</p>';if(d.validacion)h+='<p class="'+(/acepta/.test(d.validacion)?'ok':'err')+'">'+d.validacion+'</p>';
