@@ -107,9 +107,18 @@ export function makePublicacionesNueva(d) {
         const b = v0 ? { ...a.body, family_name: a.body.title, available_quantity: v0.available_quantity,
           attributes: [...a.body.attributes.filter(x => x.id !== v0.attribute_combinations[0].id), { id: v0.attribute_combinations[0].id, value_name: v0.attribute_combinations[0].value_name }] }
           : { ...a.body, family_name: a.body.title };
-        delete b.variations; delete b.title; b.shipping = { mode: 'me2' };   // sin envío ML asume me1 y lo rechaza
-        try { await mlSend(env, 'POST', '/items/validate', b); r.validacion = 'ML lo acepta'; }
-        catch (e) { r.validacion = 'ML marca: ' + txt(e); }
+        delete b.variations;
+        // Se prueban las mismas formas que al publicar (sin título / con título; envío de la cuenta / me2). Con que una
+        // pase alcanza: al publicar se usa la primera que ML acepte (20/12/2026, "User has not mode me1").
+        const sinT = { ...b }; delete sinT.title;
+        const sinE = x => { const c = { ...x }; delete c.shipping; return c; };
+        const me2 = x => ({ ...x, shipping: { mode: 'me2' } });
+        const errs = [];
+        for (const x of [sinE(sinT), me2(sinT), sinE(b), me2(b)]) {
+          try { await mlSend(env, 'POST', '/items/validate', x); r.validacion = 'ML lo acepta'; break; }
+          catch (e) { errs.push(txt(e)); }
+        }
+        if (!r.validacion) r.validacion = 'ML marca: ' + [...new Set(errs)].join(' | ');
       }
       if (modo === 'publicar') {
         // ML pasó algunas categorías al modelo "productos de usuario": no acepta variantes, pide family_name y stock
