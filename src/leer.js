@@ -18,6 +18,15 @@ const ML_EQUIPO = [
   /^\/users\/277039120\/items\/search(\?[^#]*)?$/,
   /^\/categories\/MLA\d+(\?[^#]*)?$/,
 ];
+// Rutas de Mercado Libre que acepta SOLO la clave del depósito (DEPOSITO_KEY), además de ML_EQUIPO
+// (pedido de Tobias, 20/12/2026): ventas, canceladas y envíos, para no depender del Excel de ventas.
+// Solo órdenes de la cuenta 277039120. La clave del equipo (LECTURA_KEY_EQUIPO) sigue sin ver ventas.
+const ML_DEPOSITO = [
+  /^\/orders\/search\?([^#]*&)?seller=277039120(&[^#]*)?$/,
+  /^\/orders\/\d+(\?[^#]*)?$/,
+  /^\/packs\/\d+(\?[^#]*)?$/,
+  /^\/shipments\/\d+(\/(items|sla|lead_time|history))?(\?[^#]*)?$/,
+];
 // Al equipo no le mostramos costos.
 function sinCostos(x) {
   if (Array.isArray(x)) return x.map(sinCostos);
@@ -44,13 +53,17 @@ export function makeLeer(d) {
     // Pedido de Tobias (10/12/2026): el Claude del equipo es el mismo que el del depósito, así que la clave del
     // depósito (DEPOSITO_KEY) también vale como clave del equipo.
     const esEquipo = !esAdmin && !!clave && [env.LECTURA_KEY_EQUIPO, env.DEPOSITO_KEY].some(k => k && clave === String(k).trim());
+    const esDeposito = esEquipo && !!env.DEPOSITO_KEY && clave === String(env.DEPOSITO_KEY).trim();
     if (!esAdmin && !esEquipo) return resp({ error: 'no autorizado' }, 401);
     if (req.method !== 'GET') return resp({ error: 'solo lectura' }, 405);
     const path = url.searchParams.get('path') || '';
     if (!path.startsWith('/') || PROHIBIDO.test(path.split('?')[0])) return resp({ error: 'ruta no permitida' }, 400);
     if (esEquipo) {
       if (url.pathname === '/leer/ml') {
-        if (!ML_EQUIPO.some(r => r.test(path))) return resp({ error: 'esta clave solo puede leer publicaciones de Mercado Libre: /items/MLA..., /items/MLA.../description, /items/bulk?ids=..., /users/277039120/items/search y /categories/MLA...' }, 403);
+        const rutas = esDeposito ? ML_EQUIPO.concat(ML_DEPOSITO) : ML_EQUIPO;
+        if (!rutas.some(r => r.test(path))) return resp({ error: esDeposito
+          ? 'esta clave solo puede leer publicaciones, ventas y envíos de Mercado Libre: /items/MLA..., /items/bulk?ids=..., /users/277039120/items/search, /categories/MLA..., /orders/search?seller=277039120&..., /orders/123, /packs/123 y /shipments/123'
+          : 'esta clave solo puede leer publicaciones de Mercado Libre: /items/MLA..., /items/MLA.../description, /items/bulk?ids=..., /users/277039120/items/search y /categories/MLA...' }, 403);
       } else if (url.pathname !== '/leer/tn' && url.pathname !== '/leer/mayo') return resp({ error: 'esta clave solo sirve para /leer/ml, /leer/tn y /leer/mayo' }, 403);
       else if (!SOLO_PRODUCTOS.test(path)) return resp({ error: 'esta clave solo puede leer /products' }, 403);
     }
