@@ -9,14 +9,16 @@
 export function makePublicacionesNueva(d) {
   const { mlGet, mlSend } = d;
   const txt = e => String(e.message || e).replace(/access_token=[^&"\s]+/g, 'access_token=OCULTO').slice(0, 600);
-  const limpiarId = s => String(s || '').trim().toUpperCase().replace(/^MLA-?/, 'MLA');
+  // Acepta "MLA123", "MLA-123", "123" o el link completo de la publicación, con espacios o caracteres invisibles (20/12/2026).
+  const limpiarId = s => { const t = String(s || '').toUpperCase().replace(/[^A-Z0-9-]/g, ' '); const m = t.match(/MLA-?(\d{6,})/) || t.match(/\b(\d{8,})\b/); return m ? 'MLA' + m[1] : ''; };
 
   async function armar(env, p) {
     const origen = limpiarId(p.origen);
     const titulo = String(p.titulo || '').trim();
     const nombre = String(p.nombre || '').trim();
     const stock = Math.max(0, parseInt(p.stock, 10) || 0);
-    if (!/^MLA\d+$/.test(origen)) throw new Error('publicación de origen inválida');
+    if (!String(p.origen || '').trim()) throw new Error('falta la publicación de origen (si pegaste los datos arriba, tocá "Cargar en el formulario" antes de Revisar)');
+    if (!/^MLA\d+$/.test(origen)) throw new Error('publicación de origen inválida: ' + String(p.origen).slice(0, 60));
     if (!titulo || titulo.length > 60) throw new Error('el título tiene que tener entre 1 y 60 caracteres');
     const it = await mlGet(env, `/items/${origen}?include_attributes=all`);
     // Origen sin variantes (17/12/2026): se copian las fotos de la publicación y no se arma variante.
