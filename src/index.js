@@ -388,6 +388,24 @@ export default {
       }
       // Publicación nueva copiando otra, con una sola variante (src/publicaciones_nueva.js, 30/11/2026).
       if (path === '/publicaciones/nueva') return new Response(nueva.page(url.searchParams.get('key'), url.searchParams), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      // Sube UNA foto a ML para la publicación nueva (20/12/2026); devuelve su id y una vista previa.
+      if (path === '/publicaciones/nueva/foto' && req.method === 'POST') {
+        try {
+          const f = (await req.formData()).get('file');
+          if (!f || typeof f === 'string') return json({ error: 'Falta la imagen.' });
+          if (f.size > 10 * 1024 * 1024) return json({ error: 'La imagen pesa más de 10 MB.' });
+          for (let intento = 0; intento < 2; intento++) {
+            const token = await getAccessToken(env, intento > 0);
+            const up = new FormData(); up.append('file', f, f.name || 'foto.jpg');
+            const r = await fetch(`${ML}/pictures/items/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: up });
+            if (r.status === 401 && intento === 0) continue;
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.id) return json({ error: 'Mercado Libre no aceptó la imagen: ' + (d.message || r.status) });
+            const v = (d.variations || []).sort((x, y) => (y.size || '').localeCompare(x.size || ''))[0] || {};
+            return json({ id: d.id, url: v.secure_url || v.url || '' });
+          }
+        } catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
+      }
       if (path === '/publicaciones/nueva/parte') {
         try { return json(await nueva.parte(env, url.searchParams.get('modo') === 'publicar' ? 'publicar' : 'ver', await req.json().catch(() => ({})))); }
         catch (e) { return json({ error: String(e.message || e).slice(0, 300) }); }
