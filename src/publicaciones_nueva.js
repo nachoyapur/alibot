@@ -226,7 +226,9 @@ export function makePublicacionesNueva(d) {
 // Pegar datos (17/12/2026): líneas "campo: valor" (o "campo = valor") que llenan el formulario.
 function cargar(){const alias={'origen':'origen','publicacion de origen':'origen','variante':'variante','variante de origen':'variante','titulo':'titulo','titulo nuevo':'titulo','nombre':'nombre','nombre de la variante':'nombre','gtin':'gtin','codigo de barras':'gtin','sku':'sku','sku nuevo':'sku','categoria':'categoria','stock':'stock','stock inicial':'stock','precio':'precio','precio nuevo':'precio','largo':'largo','ancho':'ancho','alto':'alto','peso':'peso','sin codigo de barras':'singtin','singtin':'singtin'};
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[()]/g,'').replace(/\\s+/g,' ').trim();let n=0;
-for(const l of document.getElementById('pegar').value.split(/\\n/)){const m=l.match(/^\\s*([^:=]+?)\\s*[:=]\\s*(.*)$/);if(!m)continue;const k=alias[norm(m[1])];if(!k)continue;const val=m[2].trim();
+const LS=document.getElementById('pegar').value.split(/\\n/);for(let i=0;i<LS.length;i++){const l=LS[i];const m=l.match(/^\\s*([^:=]+?)\\s*[:=]\\s*(.*)$/);if(!m)continue;const kd=norm(m[1]);
+if(kd==='descripcion'||kd==='descripcion nueva'){document.getElementById('descripcion').value=[m[2]].concat(LS.slice(i+1)).join('\\n').trim();n++;break;}
+const k=alias[kd];if(!k)continue;const val=m[2].trim();
 if(k==='singtin'){document.getElementById('singtin').checked=/^(si|sí|s|true|1|x|tildado)$/i.test(val);}else{document.getElementById(k).value=val.replace(/\\s*(cm|g)$/i,'');}n++;}
 document.getElementById('pm').textContent=' '+n+' campos cargados. Revisá y tocá Revisar.';}
 // Fotos propias (20/12/2026): se suben a ML apenas se eligen y se guardan los ids en orden.
