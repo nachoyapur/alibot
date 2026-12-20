@@ -5,7 +5,13 @@
 //   GET /leer/ads?path=/advertising/...&v=2         -> GET a la API de publicidad de ML
 //   GET /leer/tn?path=/orders?...                   -> GET a la API de Tiendanube
 //   GET /leer/mayo?path=/orders?...                 -> GET a la Tiendanube MAYORISTA, por el worker bot-mayorista (service binding MAYO)
+//   GET /leer/gcc?metodo=ventas&desde=01/12/2026&hasta=20/12/2026[&id=...]  -> sistema de gestión (src/gcc_core.js)
+//       metodo: ventas (cta cte clientes), compras (cta cte proveedores), cobranzas, pagos, cheques, mayor.
+//       id = cliente, proveedor o cuenta contable (opcional). Cheques: &tipo=Tercero|Propio &estado=En Cartera|Endosado|Depositado.
+//       &resumen=1 agrega totales. Solo con LECTURA_KEY (datos contables: ni equipo ni depósito).
 // Bloquea rutas de credenciales (oauth, tokens).
+
+import { crearApiCloudCore, resumirCtaCte, resumirMayor } from './gcc_core.js';
 
 const PROHIBIDO = /oauth|token|secret|password|auth/i;
 // Rutas que acepta la clave del equipo: /products, /products/123, /products/123/variants, /products/123/images (con ?parámetros).
@@ -56,6 +62,10 @@ export function makeLeer(d) {
     const esDeposito = esEquipo && !!env.DEPOSITO_KEY && clave === String(env.DEPOSITO_KEY).trim();
     if (!esAdmin && !esEquipo) return resp({ error: 'no autorizado' }, 401);
     if (req.method !== 'GET') return resp({ error: 'solo lectura' }, 405);
+    if (url.pathname === '/leer/gcc') {
+      if (!esAdmin) return resp({ error: 'esta clave no puede leer el sistema de gestión' }, 403);
+      return leerGcc(env, url);
+    }
     const path = url.searchParams.get('path') || '';
     if (!path.startsWith('/') || PROHIBIDO.test(path.split('?')[0])) return resp({ error: 'ruta no permitida' }, 400);
     if (esEquipo) {
@@ -94,5 +104,30 @@ export function makeLeer(d) {
       return resp({ error: 'usá /leer/ml, /leer/ads, /leer/tn o /leer/mayo' }, 404);
     } catch (e) { return resp({ error: limpio(e.message || e).slice(0, 500) }, 502); }
   }
+  async function leerGcc(env, url) {
+    if (!env.GCC_DB || !env.GCC_TOKEN) return resp({ error: 'faltan los secretos GCC_DB y GCC_TOKEN' }, 500);
+    const q = k => (url.searchParams.get(k) || '').trim();
+    const desde = q('desde'), hasta = q('hasta'), id = q('id') || undefined;
+    if (!desde || !hasta) return resp({ error: 'faltan desde y hasta (ej. desde=01/12/2026&hasta=20/12/2026)' }, 400);
+    const api = crearApiCloudCore({ dbName: env.GCC_DB, token: env.GCC_TOKEN });
+    const metodos = {
+      ventas: () => api.ctaCteClientes(desde, hasta, id),
+      compras: () => api.ctaCteProveedores(desde, hasta, id),
+      cobranzas: () => api.cobranzas(desde, hasta),
+      pagos: () => api.pagos(desde, hasta),
+      cheques: () => api.cheques(desde, hasta, q('tipo') || undefined, q('estado') || undefined),
+      mayor: () => api.libroMayor(desde, hasta, id),
+    };
+    const m = q('metodo');
+    if (!metodos[m]) return resp({ error: 'metodo: ventas, compras, cobranzas, pagos, cheques o mayor' }, 400);
+    try {
+      const filas = await metodos[m]();
+      const out = { metodo: m, desde, hasta, cantidad: filas.length };
+      if (q('resumen')) out.resumen = m === 'mayor' ? resumirMayor(filas) : (m === 'ventas' || m === 'compras') ? resumirCtaCte(filas) : undefined;
+      out.filas = filas;
+      return resp(out);
+    } catch (e) { return resp({ error: String(e.message || e).replace(env.GCC_TOKEN, 'OCULTO').slice(0, 500) }, 502); }
+  }
+
   return { handle };
 }
