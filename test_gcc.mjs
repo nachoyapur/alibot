@@ -10,7 +10,7 @@ let api = crearApiCloudCore({ dbName: 'db', token: 't&k', fetchFn: fake(resp('Ge
  '<Cuenta>C2</Cuenta><Razon_Social>Z</Razon_Social><TC>FCB</TC><IdComprobante>2</IdComprobante><Fecha>02/12/2026</Fecha><Vencimiento>10/12/2026</Vencimiento><Importe>100</Importe><Saldo>100</Saldo>'])) });
 const f = await api.ctaCteClientes('01/12/2026', '20/12/2026');
 assert.equal(f.length, 2); assert.equal(f[0].Razon_Social, 'A & B'); assert.equal(f[0].Importe, 1210.5);
-assert.ok(ultimo.body.includes('<token>t&amp;k</token>')); assert.ok(!ultimo.body.includes('IdCliente'));
+assert.ok(ultimo.body.includes('<token>t&amp;k</token>')); assert.ok(ultimo.body.includes('<IdCliente></IdCliente>'));
 const r = resumirCtaCte(f); assert.equal(r.total, 1310.5); assert.equal(r.saldo, 100);
 // cobranzas con listas anidadas
 api = crearApiCloudCore({ dbName: 'db', token: 't', fetchFn: fake(resp('GetCobranzas','CzasPagos','APICloudCore_CzaPago',[

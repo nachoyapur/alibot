@@ -27,8 +27,8 @@ function desc(s) {
 }
 
 export function armarSobre(metodo, params) {
+  // Los opcionales van siempre, vacíos si no se usan: si falta la etiqueta, GCC da error (visto el 20/12/2026).
   const campos = Object.entries(params)
-    .filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => `<${k}>${esc(v)}</${k}>`).join('');
   return '<?xml version="1.0" encoding="utf-8"?>' +
     '<soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">' +
