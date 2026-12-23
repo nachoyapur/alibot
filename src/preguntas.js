@@ -99,8 +99,9 @@ export function makePreguntas(d) {
   // `enTn`: nombres de productos que no están en ML pero sí en Tiendanube (los canales oficiales).
   async function pensar(env, pregunta, pub, encontradas, enTn) {
     const lista = (encontradas || []).map(e => [`- ${e.titulo}${e.variantes.length ? ` | variantes con stock que coinciden: ${e.variantes.join(', ')}` : ''} | link general: ${e.link}`,
-      ...(e.links_variantes || []).map(v => `  link de la variante "${v.nombre}": ${v.link}`)].join('\n')).join('\n');
-    let extra = encontradas ? `\n\nOTRAS PUBLICACIONES PROPIAS ENCONTRADAS (activas y con stock)\n${lista}\n\nReescribí la respuesta teniendo en cuenta esta lista. Dejá "buscar" vacío.` : '';
+      ...(e.links_variantes || []).map(v => `  link de la variante "${v.nombre}": ${v.link}`),
+      ...(e.desc ? [`  descripción: ${e.desc}`] : [])].join('\n')).join('\n');
+    let extra = encontradas ? `\n\nOTRAS PUBLICACIONES PROPIAS ENCONTRADAS (activas y con stock)\n${lista}\n\nLeé la descripción de cada una (y la de esta publicación) antes de elegir: ahí están las medidas, cantidades y colores. Elegí solo la que de verdad coincide con lo que pidió (por ejemplo la medida). Reescribí la respuesta teniendo en cuenta esta lista. Dejá "buscar" vacío.` : '';
     if (enTn && enTn.length) extra += `\n\nNO ESTÁ EN MERCADO LIBRE PERO SÍ EN NUESTROS CANALES OFICIALES\n${enTn.map(n => `- ${n}`).join('\n')}\n\nSi alguno es lo que pidió el comprador, respondé con esta frase: "Ese diseño no lo tenemos publicado. Podés consultarlo en nuestros canales oficiales, somos Planeta Fiesta." (podés cambiar "Ese diseño" por lo que pidió, por ejemplo "Esa temática"). No digas "en Mercado Libre no" ni "buscalo". No pongas links, ni el nombre de la tienda, ni de ninguna página o red. En ese caso el tipo es "canales". Si ninguno es lo que pidió, dejá la respuesta como estaba. Dejá "buscar" vacío.`;
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -351,7 +352,13 @@ export function makePreguntas(d) {
         try {
           const enc = await cat.buscar(env, terminos, itemId);
           nota = `Buscó en el catálogo ${terminos.map(t => `"${t}"`).join(', ')}: ${enc.length ? `${enc.length} publicaciones` : 'nada'}.`;
-          if (enc.length) { out = await pensar(env, texto, pub.texto, enc); extras = [...extras, ...enc]; }
+          if (enc.length) {
+            // Antes de elegir, se lee la descripción de cada publicación encontrada (medidas, cantidades, colores).
+            await Promise.all(enc.slice(0, 8).map(async e => {
+              try { e.desc = String((await d.mlGet(env, `/items/${e.item}/description`)).plain_text || '').replace(/\s+/g, ' ').trim().slice(0, 900); } catch (er) { e.desc = ''; }
+            }));
+            out = await pensar(env, texto, pub.texto, enc); extras = [...extras, ...enc];
+          }
           else {
             // No está en ML: se mira si está en Tiendanube, para ofrecerlo por los canales oficiales (sin link).
             const enTn = await buscarTn(env, terminos).catch(e => { console.error('preguntas tiendanube', e.message || e); return null; });

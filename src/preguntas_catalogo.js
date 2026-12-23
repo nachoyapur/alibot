@@ -150,9 +150,15 @@ export function makeCatalogo(d) {
     for (const t of (terminos || []).slice(0, 3)) {
       const tk = tokens(t);
       if (!tk.length) continue;
-      const rows = (await DB.prepare(`SELECT item, titulo, link FROM catalogo WHERE stock > 0 AND ${tk.map(() => 'norm LIKE ?').join(' AND ')} ORDER BY stock DESC LIMIT 10`)
-        .bind(...tk.map(x => `% ${x}%`)).all()).results || [];
-      for (const r of rows) if (r.item !== excluir && !cand.has(r.item) && cand.size < 12) cand.set(r.item, { ...r, tk });
+      const q = async ks => (await DB.prepare(`SELECT item, titulo, link FROM catalogo WHERE stock > 0 AND ${ks.map(() => 'norm LIKE ?').join(' AND ')} ORDER BY stock DESC LIMIT 10`)
+        .bind(...ks.map(x => `% ${x}%`)).all()).results || [];
+      let rows = await q(tk), usadas = tk;
+      // Si con todas las palabras no sale nada (por ejemplo "kit mesa navidad" y el título no dice "mesa"),
+      // se prueba sacando de a una palabra.
+      if (!rows.length && tk.length >= 3) {
+        for (let i = 0; i < tk.length && !rows.length; i++) { usadas = tk.filter((_, j) => j !== i); rows = await q(usadas); }
+      }
+      for (const r of rows) if (r.item !== excluir && !cand.has(r.item) && cand.size < 12) cand.set(r.item, { ...r, tk: usadas });
     }
     if (!cand.size) return [];
     const res = await d.mlGet(env, `/items?ids=${[...cand.keys()].join(',')}&attributes=id,title,permalink,status,available_quantity,variations`);
