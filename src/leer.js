@@ -33,6 +33,9 @@ const ML_DEPOSITO = [
   /^\/packs\/\d+(\?[^#]*)?$/,
   /^\/shipments\/\d+(\/(items|sla|lead_time|history))?(\?[^#]*)?$/,
 ];
+// Pedidos de Tiendanube (minorista y mayorista) que acepta SOLO la clave del depósito (pedido de Tobias, 23/12/2026):
+// la lista de pedidos (/orders?...) y un pedido (/orders/123), para ver los que están en preparación.
+const TN_DEPOSITO = /^\/orders(\/\d+)?(\?[^#]*)?$/;
 // Al equipo no le mostramos costos.
 function sinCostos(x) {
   if (Array.isArray(x)) return x.map(sinCostos);
@@ -75,7 +78,7 @@ export function makeLeer(d) {
           ? 'esta clave solo puede leer publicaciones, ventas y envíos de Mercado Libre: /items/MLA..., /items/bulk?ids=..., /users/277039120/items/search, /categories/MLA..., /orders/search?seller=277039120&..., /orders/123, /packs/123 y /shipments/123'
           : 'esta clave solo puede leer publicaciones de Mercado Libre: /items/MLA..., /items/MLA.../description, /items/bulk?ids=..., /users/277039120/items/search y /categories/MLA...' }, 403);
       } else if (url.pathname !== '/leer/tn' && url.pathname !== '/leer/mayo') return resp({ error: 'esta clave solo sirve para /leer/ml, /leer/tn y /leer/mayo' }, 403);
-      else if (!SOLO_PRODUCTOS.test(path)) return resp({ error: 'esta clave solo puede leer /products' }, 403);
+      else if (!SOLO_PRODUCTOS.test(path) && !(esDeposito && TN_DEPOSITO.test(path))) return resp({ error: esDeposito ? 'esta clave solo puede leer /products y /orders' : 'esta clave solo puede leer /products' }, 403);
     }
     try {
       if (esEquipo) {
