@@ -369,7 +369,46 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ filas: out });
   }
 
-  return { tienda, mlFotos, tnFotos, mlBorrar };
+  // ---------------- Variante principal (pedido de Tobias, 23/12/2026): la principal es la primera de la lista de variantes.
+  // Se manda a ML la misma lista de variantes (todas, solo con su id, para no borrar ninguna) con la elegida primero,
+  // y después se vuelve a leer la publicación para confirmar que ML respetó el orden.
+  async function mlPrincipal(req, env, url, log) {
+    const p = url.pathname;
+    if (p === '/x/ml-principal') return html(PAG_PRINCIPAL);
+    const b = await req.json().catch(() => ({}));
+    const filas = String(b.lista || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/[;,\t]/).map(x => x.trim()))
+      .map(([item, v]) => ({ item: normId(item), var: String(v || '').replace(/\D/g, '') }))
+      .filter(f => f.item && f.var);
+    if (!filas.length) return json({ error: 'Formato: MLA123;id_variante (una por línea).' });
+    if (filas.length > 60) return json({ error: 'Máximo 60 por vez.' });
+    const aplicar = p === '/x/ml-principal/aplicar', out = [];
+    for (const f of filas) {
+      try {
+        const it = await mlGet(env, `/items/${f.item}`);
+        const vs = (it && it.variations) || [];
+        const v = vs.find(x => String(x.id) === f.var);
+        const fila = { ...f, titulo: it.title, nombre: v ? varNom(v) : '', stock: v ? v.available_quantity : '', antes: vs[0] ? varNom(vs[0]) : '' };
+        if (!vs.length) { out.push({ ...fila, estado: 'no tiene variantes' }); continue; }
+        if (!v) { out.push({ ...fila, estado: 'no existe esa variante' }); continue; }
+        if (String(vs[0].id) === f.var) { out.push({ ...fila, estado: 'ya es la principal' }); continue; }
+        if (!aplicar) { out.push({ ...fila, estado: 'se cambiaría' }); continue; }
+        const orden = [v, ...vs.filter(x => x !== v)].map(x => ({ id: x.id }));
+        await mlSend(env, 'PUT', `/items/${f.item}`, { variations: orden });
+        await new Promise(z => setTimeout(z, 1500));
+        const it2 = await mlGet(env, `/items/${f.item}`);
+        const vs2 = (it2 && it2.variations) || [];
+        if (vs2.length !== vs.length) out.push({ ...fila, estado: `error: cambió la cantidad de variantes (${vs.length} → ${vs2.length})` });
+        else if (vs2[0] && String(vs2[0].id) === f.var) out.push({ ...fila, estado: 'cambiada' });
+        else out.push({ ...fila, estado: 'ML no respetó el orden (sigue ' + (vs2[0] ? varNom(vs2[0]) : '?') + ')' });
+        await new Promise(z => setTimeout(z, 300));
+      } catch (e) { out.push({ ...f, estado: 'error: ' + txt(e).slice(0, 140) }); }
+    }
+    const ok = out.filter(x => x.estado === 'cambiada');
+    if (aplicar && out.some(x => x.estado !== 'ya es la principal')) await log('ml_principal', `Variante principal: ${ok.length} cambiadas de ${out.length}`, out.map(x => ({ item: x.item, var: x.var, antes: x.antes })), out.map(x => ({ item: x.item, var: x.var, nombre: x.nombre, estado: x.estado })), true);
+    return json({ filas: out });
+  }
+
+  return { tienda, mlFotos, tnFotos, mlBorrar, mlPrincipal };
 }
 
 const ESTILO = `<style>
@@ -598,4 +637,26 @@ async function ir(u){document.getElementById('est').textContent='Trabajando...';
  document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Variante</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(f.estado==='borrada'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
  const n=r.filas.filter(f=>f.estado==='se borraría').length, b=r.filas.filter(f=>f.estado==='borrada').length;
  document.getElementById('est').textContent=b?('Listo: '+b+' borradas.'):(n+' para borrar. Revisá y tocá Borrar.');document.getElementById('bb').disabled=!n}
+</script></body></html>`;
+
+const PAG_PRINCIPAL = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Variante principal ML</title><style>
+body{font-family:system-ui;max-width:900px;margin:20px auto;padding:0 16px;color:#222;background:#fff;line-height:1.45}
+textarea{width:100%;height:160px;font-family:monospace;font-size:14px}button{font-size:15px;padding:8px 14px;margin:6px 6px 6px 0;border-radius:6px;border:1px solid #999;background:#f4f4f4;cursor:pointer}
+button.go{background:#1f6feb;color:#fff;border-color:#1f6feb}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}
+.ok{color:#1f7a3e}.err{color:#c0392b}#est{font-weight:600;margin:8px 0}
+</style></head><body>
+<h2>Cambiar la variante principal (ML)</h2>
+<p>Una línea por publicación: <code>MLA123456;id_variante</code> (la variante que tiene que quedar primera). Primero <b>Revisar</b> (no cambia nada), después <b>Cambiar</b>. No borra ni toca stock, precio ni fotos: solo el orden de las variantes.</p>
+<textarea id="l"></textarea><br>
+<button onclick="ir('/x/ml-principal/revisar')">1. Revisar</button><button class="go" id="bb" disabled onclick="if(confirm('¿Cambiar la variante principal de estas publicaciones?'))ir('/x/ml-principal/aplicar')">2. Cambiar</button>
+<div id="est"></div><table id="t"></table>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function ir(u){document.getElementById('est').textContent='Trabajando...';document.getElementById('bb').disabled=true;
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lista:document.getElementById('l').value})}).then(r=>r.json());
+ if(r.error){document.getElementById('est').textContent=r.error;return}
+ document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Principal hoy</th><th>Nueva principal</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.antes||'')+'</td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(f.estado==='cambiada'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
+ const n=r.filas.filter(f=>f.estado==='se cambiaría').length, c=r.filas.filter(f=>f.estado==='cambiada').length;
+ document.getElementById('est').textContent=u.endsWith('aplicar')?('Listo: '+c+' cambiadas de '+r.filas.length+'.'):(n+' para cambiar. Revisá y tocá Cambiar.');document.getElementById('bb').disabled=u.endsWith('aplicar')||!n}
 </script></body></html>`;
