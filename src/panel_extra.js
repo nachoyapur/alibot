@@ -408,7 +408,40 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
     return json({ filas: out });
   }
 
-  return { tienda, mlFotos, tnFotos, mlBorrar, mlPrincipal };
+  // ---------------- Código (SKU) de variantes ML (pedido de Tobias, 24/12/2026): carga SELLER_SKU en variantes que no lo tienen.
+  // Lista "MLA;id_variante;codigo". Revisar muestra el código actual; Cargar hace PUT de la variante y vuelve a leerla para confirmar.
+  async function mlSku(req, env, url, log) {
+    const p = url.pathname;
+    if (p === '/x/ml-sku') return html(PAG_SKU);
+    const b = await req.json().catch(() => ({}));
+    const filas = String(b.lista || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/[;,\t]/).map(x => x.trim()))
+      .map(([item, v, c]) => ({ item: normId(item), var: String(v || '').replace(/\D/g, ''), codigo: String(c || '').trim().toUpperCase() }))
+      .filter(f => f.item && f.var && /^[A-Z0-9]{6,20}$/.test(f.codigo));
+    if (!filas.length) return json({ error: 'Formato: MLA123;id_variante;codigo (una por línea).' });
+    if (filas.length > 100) return json({ error: 'Máximo 100 por vez.' });
+    const aplicar = p === '/x/ml-sku/aplicar', out = [], cache = new Map();
+    const skuDe = v => ((v.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
+    for (const f of filas) {
+      try {
+        if (!cache.has(f.item)) cache.set(f.item, await mlGet(env, `/items/${f.item}?include_attributes=all`));
+        const it = cache.get(f.item), v = ((it && it.variations) || []).find(x => String(x.id) === f.var);
+        if (!v) { out.push({ ...f, titulo: it && it.title, estado: 'no existe esa variante' }); continue; }
+        const fila = { ...f, titulo: it.title, nombre: varNom(v), antes: skuDe(v) };
+        if (fila.antes === f.codigo) { out.push({ ...fila, estado: 'ya tiene ese código' }); continue; }
+        if (!aplicar) { out.push({ ...fila, estado: fila.antes ? 'se reemplazaría' : 'se cargaría' }); continue; }
+        await mlSend(env, 'PUT', `/items/${f.item}/variations/${f.var}`, { attributes: [{ id: 'SELLER_SKU', value_name: f.codigo }] });
+        await new Promise(z => setTimeout(z, 800));
+        const it2 = await mlGet(env, `/items/${f.item}?include_attributes=all`);
+        const v2 = ((it2 && it2.variations) || []).find(x => String(x.id) === f.var);
+        out.push({ ...fila, estado: v2 && skuDe(v2) === f.codigo ? 'cargado' : 'error: ML no lo guardó (' + (v2 ? skuDe(v2) || 'vacío' : '?') + ')' });
+        cache.delete(f.item);
+      } catch (e) { out.push({ ...f, estado: 'error: ' + txt(e).slice(0, 140) }); }
+    }
+    if (aplicar && out.some(x => x.estado === 'cargado' || /^error/.test(x.estado))) await log('ml_sku', `Códigos de variantes: ${out.filter(x => x.estado === 'cargado').length} cargados de ${out.length}`, out.map(x => ({ item: x.item, var: x.var, sku: x.antes })), out.map(x => ({ item: x.item, var: x.var, nombre: x.nombre, sku: x.codigo, estado: x.estado })), true);
+    return json({ filas: out });
+  }
+
+  return { tienda, mlFotos, tnFotos, mlBorrar, mlPrincipal, mlSku };
 }
 
 const ESTILO = `<style>
@@ -659,4 +692,25 @@ async function ir(u){document.getElementById('est').textContent='Trabajando...';
  document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Principal hoy</th><th>Nueva principal</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.antes||'')+'</td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(f.estado==='cambiada'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
  const n=r.filas.filter(f=>f.estado==='se cambiaría').length, c=r.filas.filter(f=>f.estado==='cambiada').length;
  document.getElementById('est').textContent=u.endsWith('aplicar')?('Listo: '+c+' cambiadas de '+r.filas.length+'.'):(n+' para cambiar. Revisá y tocá Cambiar.');document.getElementById('bb').disabled=u.endsWith('aplicar')||!n}
+</script></body></html>`;
+const PAG_SKU = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Códigos de variantes ML</title><style>
+body{font-family:system-ui;max-width:900px;margin:20px auto;padding:0 16px;color:#222;background:#fff;line-height:1.45}
+textarea{width:100%;height:160px;font-family:monospace;font-size:14px}button{font-size:15px;padding:8px 14px;margin:6px 6px 6px 0;border-radius:6px;border:1px solid #999;background:#f4f4f4;cursor:pointer}
+button.go{background:#1f6feb;color:#fff;border-color:#1f6feb}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}
+.ok{color:#1f7a3e}.err{color:#c0392b}#est{font-weight:600;margin:8px 0}
+</style></head><body>
+<h2>Cargar código (SKU) de variantes (ML)</h2>
+<p>Una línea por publicación: <code>MLA123456;id_variante;codigo</code>. Primero <b>Revisar</b> (no cambia nada), después <b>Cambiar</b>. Solo carga el código de la variante (SKU), no toca stock, precio ni fotos.</p>
+<textarea id="l"></textarea><br>
+<button onclick="ir('/x/ml-sku/revisar')">1. Revisar</button><button class="go" id="bb" disabled onclick="if(confirm('¿Cargar estos códigos en Mercado Libre?'))ir('/x/ml-sku/aplicar')">2. Cargar</button>
+<div id="est"></div><table id="t"></table>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function ir(u){document.getElementById('est').textContent='Trabajando...';document.getElementById('bb').disabled=true;
+ const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lista:document.getElementById('l').value})}).then(r=>r.json());
+ if(r.error){document.getElementById('est').textContent=r.error;return}
+ document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Variante</th><th>Código hoy</th><th>Código nuevo</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.antes||'')+'</td><td>'+esc(f.codigo||'')+'</td><td class="'+(f.estado==='cargado'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
+ const n=r.filas.filter(f=>/^se /.test(f.estado)).length, c=r.filas.filter(f=>f.estado==='cargado').length;
+ document.getElementById('est').textContent=u.endsWith('aplicar')?('Listo: '+c+' cargados de '+r.filas.length+'.'):(n+' para cargar. Revisá y tocá Cargar.');document.getElementById('bb').disabled=u.endsWith('aplicar')||!n}
 </script></body></html>`;
