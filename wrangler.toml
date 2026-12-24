@@ -70,7 +70,7 @@ COMMAND_CHAT_IDS = "6620570367"
 SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSCM1xCezaJ9u_xml-LKCV4jHGBRg6GTYTLju99Rlw1ty-wLndeGoTWzp5_qajHpg-I69pQlY7gMXW5/pub?gid=2059468757&single=true&output=csv"
 
 # Sincronización de stock con Tiendanube: "off" no escribe nada, "on" la enciende.
-SYNC_MODE = "off"
+SYNC_MODE = "on"
 # Stock máximo que puede tener un grupo. Vacío = sin tope.
 SYNC_MAX = "100"
 # "1" = manda un Telegram por cada cambio de stock que sincroniza.
