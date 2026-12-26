@@ -372,9 +372,39 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
   // ---------------- Variante principal (pedido de Tobias, 23/12/2026): la principal es la primera de la lista de variantes.
   // Se manda a ML la misma lista de variantes (todas, solo con su id, para no borrar ninguna) con la elegida primero,
   // y después se vuelve a leer la publicación para confirmar que ML respetó el orden.
+  // Portada (24/12... pedido de Tobias, 26/12/2026): Mercado Ads y los listados muestran la PRIMERA foto de la publicación,
+  // no la de la variante principal. Pone primero las fotos de la variante principal y deja el resto en el mismo orden.
+  async function ponerPortada(env, id) {
+    const it = await mlGet(env, `/items/${id}`);
+    const vs = (it && it.variations) || [];
+    if (!vs.length) return { estado: 'no tiene variantes' };
+    const pri = (vs[0].picture_ids || []).filter(Boolean);
+    if (!pri.length) return { estado: 'la principal no tiene fotos' };
+    const todas = (it.pictures || []).map(f => f.id);
+    if (todas[0] === pri[0]) return { estado: 'portada ya es de la principal' };
+    const orden = [...pri, ...todas.filter(x => !pri.includes(x))];
+    await mlSend(env, 'PUT', `/items/${id}`, { pictures: orden.map(x => ({ id: x })) });
+    await new Promise(z => setTimeout(z, 800));
+    const it2 = await mlGet(env, `/items/${id}`);
+    const ok = ((it2 && it2.pictures) || [])[0] && it2.pictures[0].id === pri[0];
+    return { estado: ok ? 'portada cambiada' : 'error: ML no cambió la portada', antes: todas[0], despues: ok ? pri[0] : ((it2.pictures || [])[0] || {}).id };
+  }
+
   async function mlPrincipal(req, env, url, log) {
     const p = url.pathname;
     if (p === '/x/ml-principal') return html(PAG_PRINCIPAL);
+    if (p === '/x/ml-principal/portada') {
+      const b = await req.json().catch(() => ({}));
+      const ids = [...new Set(String(b.lista || '').split(/\r?\n/).map(l => normId(l.split(/[;,\t]/)[0])).filter(Boolean))].slice(0, 60);
+      if (!ids.length) return json({ error: 'Pegá una publicación por línea (MLA123...).' });
+      const out = [];
+      for (const id of ids) {
+        try { const it = await mlGet(env, `/items/${id}`); const r = await ponerPortada(env, id); out.push({ item: id, var: '', titulo: it.title, nombre: (it.variations && it.variations[0]) ? varNom(it.variations[0]) : '', antes: '', estado: r.estado }); }
+        catch (e) { out.push({ item: id, estado: 'error: ' + txt(e).slice(0, 140) }); }
+      }
+      if (out.some(x => x.estado === 'portada cambiada')) await log('ml_principal', `Portada = foto de la principal: ${out.filter(x => x.estado === 'portada cambiada').length} de ${out.length}`, null, out.map(x => ({ item: x.item, estado: x.estado })), true);
+      return json({ filas: out });
+    }
     const b = await req.json().catch(() => ({}));
     const filas = String(b.lista || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/[;,\t]/).map(x => x.trim()))
       .map(([item, v]) => ({ item: normId(item), var: String(v || '').replace(/\D/g, '') }))
@@ -398,12 +428,12 @@ export function makePanelExtra({ mlGet, mlSend, getAccessToken, tnFetch, ML }) {
         const it2 = await mlGet(env, `/items/${f.item}`);
         const vs2 = (it2 && it2.variations) || [];
         if (vs2.length !== vs.length) out.push({ ...fila, estado: `error: cambió la cantidad de variantes (${vs.length} → ${vs2.length})` });
-        else if (vs2[0] && String(vs2[0].id) === f.var) out.push({ ...fila, estado: 'cambiada' });
+        else if (vs2[0] && String(vs2[0].id) === f.var) { let pt = ''; try { pt = (await ponerPortada(env, f.item)).estado; } catch (e) { pt = 'portada: ' + txt(e).slice(0, 60); } out.push({ ...fila, estado: 'cambiada' + (pt === 'portada cambiada' ? ' (y portada)' : '') }); }
         else out.push({ ...fila, estado: 'ML no respetó el orden (sigue ' + (vs2[0] ? varNom(vs2[0]) : '?') + ')' });
         await new Promise(z => setTimeout(z, 300));
       } catch (e) { out.push({ ...f, estado: 'error: ' + txt(e).slice(0, 140) }); }
     }
-    const ok = out.filter(x => x.estado === 'cambiada');
+    const ok = out.filter(x => /^cambiada/.test(x.estado));
     if (aplicar && out.some(x => x.estado !== 'ya es la principal')) await log('ml_principal', `Variante principal: ${ok.length} cambiadas de ${out.length}`, out.map(x => ({ item: x.item, var: x.var, antes: x.antes })), out.map(x => ({ item: x.item, var: x.var, nombre: x.nombre, estado: x.estado })), true);
     return json({ filas: out });
   }
@@ -680,18 +710,18 @@ button.go{background:#1f6feb;color:#fff;border-color:#1f6feb}table{border-collap
 .ok{color:#1f7a3e}.err{color:#c0392b}#est{font-weight:600;margin:8px 0}
 </style></head><body>
 <h2>Cambiar la variante principal (ML)</h2>
-<p>Una línea por publicación: <code>MLA123456;id_variante</code> (la variante que tiene que quedar primera). Primero <b>Revisar</b> (no cambia nada), después <b>Cambiar</b>. No borra ni toca stock, precio ni fotos: solo el orden de las variantes.</p>
+<p>Una línea por publicación: <code>MLA123456;id_variante</code> (la variante que tiene que quedar primera). Primero <b>Revisar</b> (no cambia nada), después <b>Cambiar</b>. <b>Solo portada</b>: con una lista de MLA, pone primero la foto de la variante principal (la que muestran Ads y los listados). No borra ni toca stock, precio ni fotos: solo el orden de las variantes.</p>
 <textarea id="l"></textarea><br>
-<button onclick="ir('/x/ml-principal/revisar')">1. Revisar</button><button class="go" id="bb" disabled onclick="if(confirm('¿Cambiar la variante principal de estas publicaciones?'))ir('/x/ml-principal/aplicar')">2. Cambiar</button>
+<button onclick="ir('/x/ml-principal/revisar')">1. Revisar</button><button onclick="if(confirm('¿Poner de portada la foto de la variante principal en estas publicaciones?'))ir('/x/ml-principal/portada')">Solo portada</button><button class="go" id="bb" disabled onclick="if(confirm('¿Cambiar la variante principal de estas publicaciones?'))ir('/x/ml-principal/aplicar')">2. Cambiar</button>
 <div id="est"></div><table id="t"></table>
 <script>
 const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function ir(u){document.getElementById('est').textContent='Trabajando...';document.getElementById('bb').disabled=true;
  const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lista:document.getElementById('l').value})}).then(r=>r.json());
  if(r.error){document.getElementById('est').textContent=r.error;return}
- document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Principal hoy</th><th>Nueva principal</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.antes||'')+'</td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(f.estado==='cambiada'?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
- const n=r.filas.filter(f=>f.estado==='se cambiaría').length, c=r.filas.filter(f=>f.estado==='cambiada').length;
- document.getElementById('est').textContent=u.endsWith('aplicar')?('Listo: '+c+' cambiadas de '+r.filas.length+'.'):(n+' para cambiar. Revisá y tocá Cambiar.');document.getElementById('bb').disabled=u.endsWith('aplicar')||!n}
+ document.getElementById('t').innerHTML='<tr><th>Publicación</th><th>Principal hoy</th><th>Nueva principal</th><th>Stock</th><th>Estado</th></tr>'+r.filas.map(f=>'<tr><td><a target="_blank" href="https://articulo.mercadolibre.com.ar/'+esc(f.item.replace('MLA','MLA-'))+'">'+esc(f.item)+'</a><br><small>'+esc(f.titulo||'')+'</small></td><td>'+esc(f.antes||'')+'</td><td>'+esc(f.nombre||f.var)+'</td><td>'+esc(f.stock??'')+'</td><td class="'+(/^(cambiada|portada cambiada)/.test(f.estado)?'ok':/error|no /.test(f.estado)?'err':'')+'">'+esc(f.estado)+'</td></tr>').join('');
+ const n=r.filas.filter(f=>f.estado==='se cambiaría').length, c=r.filas.filter(f=>/^(cambiada|portada cambiada)/.test(f.estado)).length;
+ document.getElementById('est').textContent=(u.endsWith('aplicar')||u.endsWith('portada'))?('Listo: '+c+' cambiadas de '+r.filas.length+'.'):(n+' para cambiar. Revisá y tocá Cambiar.');document.getElementById('bb').disabled=u.endsWith('aplicar')||u.endsWith('portada')||!n}
 </script></body></html>`;
 const PAG_SKU = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Códigos de variantes ML</title><style>
