@@ -19,6 +19,7 @@
 
 const GRACIA = 120000;  // después de escribir un miembro, 2 minutos sin leerle cambios (lecturas viejas)
 const TOPE = 46;        // pedidos externos por ejecución (el plan gratis corta en 50)
+const ESPERA_MANUAL = 12 * 60000; // una baja sin pedido se confirma como manual recién después de 12 min (el buscador de pedidos de ML tarda)
 
 export function makeSync(d) {
   const on = env => !!env.DB && String(env.SYNC_MODE || '').trim().toLowerCase() === 'on';
@@ -134,7 +135,7 @@ export function makeSync(d) {
     const gracia = m => !nuevo && t - (m.ts || 0) < GRACIA;
 
     let newS, ventas = 0, repo = 0;
-    const manuales = [];
+    const manuales = [], retener = [], kvPend = [];
     if (nuevo) {
       const mlv = live.filter(m => m.plat === 'ML').map(m => m.cur);
       if (!mlv.length) {
@@ -153,7 +154,17 @@ export function makeSync(d) {
           // Si comparte stock con otra publicación (mismo user_product), ML le baja sin pedido propio: se toma como venta.
           const compartido = m.up && live.filter(x => x.up === m.up).length > 1;
           const vend = compartido ? null : await vendidas(c, m, desde);
-          if (vend !== null && dif > vend) { manuales.push({ m, dif, vend }); dif = vend; }
+          if (vend !== null && dif > vend) {
+            // Puede ser una venta que el buscador de pedidos todavía no muestra: se espera y se vuelve a mirar.
+            const k = `man:${m.plat}:${m.item}:${m.var}`;
+            const [t0, c0] = String((await kvGet(c, k)) || '').split('|');
+            const desdeCuando = Number(t0) || 0;
+            const mismo = String(c0) === String(m.cur) && t - desdeCuando < 2 * 3600000;
+            if (!mismo) { kvPend.push(kvSet(c, k, `${t}|${m.cur}`)); retener.push(m); continue; }
+            if (t - desdeCuando < ESPERA_MANUAL) { retener.push(m); continue; }
+            kvPend.push(kvSet(c, k, `0|x`));
+            manuales.push({ m, dif, vend }); dif = vend;
+          }
           if (dif > 0) { if (m.up) ups.set(m.up, Math.max(ups.get(m.up) || 0, dif)); else ventas += dif; }
         }
         else if (dif < 0 && m.plat === 'ML') repo = Math.max(repo, -dif);
@@ -174,14 +185,16 @@ export function makeSync(d) {
 
     const cambio = nuevo || newS !== S;
     // Un miembro recién escrito puede leerse viejo: si nada más cambió, no lo tocamos y volvemos a mirar después.
-    const esperar = live.filter(m => m.cur !== newS && !cambio && gracia(m) && !m.pend);
-    const toWrite = live.filter(m => m.cur !== newS && !esperar.includes(m));
-    const limpiar = live.filter(m => m.pend && m.cur === newS);
+    const esperar = live.filter(m => m.cur !== newS && !cambio && gracia(m) && !m.pend && !retener.includes(m));
+    const toWrite = live.filter(m => m.cur !== newS && !esperar.includes(m) && !retener.includes(m));
+    const limpiar = live.filter(m => m.pend && m.cur === newS && !retener.includes(m));
     const res = { gid, nombre, antes: nuevo ? null : S, stock: newS, ventas, repo, manuales: manuales.map(x => ({ plat: x.m.plat, item: x.m.item, var: x.m.var, antes: x.m.visto, ahora: x.m.cur, vendidas: x.vend })), miembros: ms, escribir: toWrite, errores: [] };
     if (opts.dry) return res;
 
     if (!cambio && !toWrite.length && !limpiar.length && !esperar.length) {
-      await q(c, 'DELETE FROM cola WHERE grupo_id = ? AND ts <= ?', gid, t).run();
+      c.n++;
+      await c.env.DB.batch([c.env.DB.prepare('DELETE FROM cola WHERE grupo_id = ? AND ts <= ?').bind(gid, t), ...kvPend,
+        ...(retener.length ? [c.env.DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, t + 150000)] : [])]);
       return res;
     }
 
@@ -189,6 +202,7 @@ export function makeSync(d) {
     const DB = c.env.DB;
     const st = [];
     for (const m of live) {
+      if (retener.includes(m)) continue; // queda con su `visto` viejo hasta confirmar si fue venta o baja manual
       st.push(DB.prepare(`UPDATE miembro SET visto = ?, pend = ?, err = NULL WHERE plat = ? AND item = ? AND var = ?
         AND (SELECT ver FROM grupo WHERE id = ?) = ?`).bind(newS, toWrite.includes(m) ? 1 : 0, m.plat, m.item, m.var, gid, ver));
     }
@@ -197,10 +211,12 @@ export function makeSync(d) {
     }
     st.push(DB.prepare('DELETE FROM cola WHERE grupo_id = ? AND ts <= ?').bind(gid, t));
     if (esperar.length) st.push(DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, t + GRACIA));
+    if (retener.length) st.push(DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, t + 150000));
+    st.push(...kvPend);
     if (cambio) {
       const txt = nuevo ? `arranque en ${newS}` : `${S} → ${newS}` + (ventas ? ` (ventas ${ventas})` : '') + (repo ? ` (reposición ${repo})` : '')
         + (manuales.length ? ` (baja manual: ${manuales.map(x => `${x.m.plat} ${x.m.item} ${x.m.visto}→${x.m.cur}, vendidas ${x.vend}`).join('; ')})` : '');
-      st.push(DB.prepare('INSERT INTO log (ts, grupo_id, txt) VALUES (?, ?, ?)').bind(t, gid, txt));
+      st.push(DB.prepare('INSERT INTO log (ts, grupo_id, txt) SELECT ?, ?, ? WHERE (SELECT ver FROM grupo WHERE id = ?) = ?').bind(t, gid, txt, gid, ver));
     }
     if (nuevo) {
       // Respaldo: el stock que tenía cada publicación antes de que el bot la tocara (NULL = Tiendanube sin control).
@@ -230,7 +246,7 @@ export function makeSync(d) {
     if (manuales.length && d.sendTelegram) {
       c.n++;
       const det = manuales.map(x => `• ${x.m.plat} ${esc(x.m.nombre || x.m.item)}: ${x.m.visto} → <b>${x.m.cur}</b> (vendidas ${x.vend})`).join('\n');
-      await d.sendTelegram(c.env, `✋ <b>Baja manual de stock</b> · ${esc(nombre)}\n${det}\nEl grupo pasó de ${S} a <b>${newS}</b> y lo copié a todas las publicaciones.`).catch(() => {});
+      await d.sendTelegram(c.env, `✋ <b>Baja manual de stock</b> · ${esc(nombre)}\n${det}\nEl grupo pasó de ${S} a <b>${newS}</b> y lo copié a todas las publicaciones.`, {}, String(c.env.GENERAL_CHAT || '').trim() || null).catch(() => {});
     }
     if (cambio && !nuevo && String(c.env.SYNC_AVISOS || '') === '1' && d.sendTelegram) {
       c.n++;
