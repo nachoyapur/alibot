@@ -6,7 +6,10 @@
 //
 // Conciliar un grupo:
 //   1. Lee el stock actual de cada miembro.
-//   2. Lo que bajó contra `visto` son ventas: se restan del stock del grupo.
+//   2. Lo que bajó contra `visto` se compara con las ventas reales de ese miembro (pedidos de ML o de Tiendanube
+//      desde la última conciliación). Lo que coincide con ventas se resta del stock del grupo. Si bajó MÁS que lo
+//      vendido, es una baja manual (alguien cargó el stock a mano): el grupo pasa a ese número y se avisa por
+//      Telegram (28/12/2026: antes toda baja se tomaba como venta).
 //      Lo que subió en ML es una reposición: se suma (ML es la referencia).
 //      Lo que subió en Tiendanube se ignora y se pisa.
 //   3. Escribe el stock nuevo en todos los miembros que estén distintos.
@@ -81,14 +84,45 @@ export function makeSync(d) {
     }
   }
 
+  // Unidades vendidas de un miembro desde `desde` (ms). null = no se pudo saber (entonces todo se toma como venta).
+  async function vendidas(c, m, desde) {
+    if (c.n >= TOPE - 6) return null;
+    const iso = new Date(desde).toISOString();
+    try {
+      let n = 0;
+      if (m.plat === 'ML') {
+        const seller = String(c.env.ML_SELLER_ID || '277039120');
+        for (let off = 0; off < 150; off += 50) {
+          c.n++;
+          const r = await d.mlGet(c.env, `/orders/search?seller=${seller}&item=${m.item}&order.date_created.from=${encodeURIComponent(iso.replace('Z', '-00:00'))}&sort=date_asc&limit=50&offset=${off}`);
+          for (const o of (r && r.results) || []) {
+            if (o.status === 'cancelled') continue;
+            for (const oi of o.order_items || []) {
+              if (oi.item && oi.item.id === m.item && (!m.var || String(oi.item.variation_id) === String(m.var))) n += oi.quantity || 0;
+            }
+          }
+          if (!r || !r.paging || off + 50 >= r.paging.total) break;
+        }
+      } else {
+        c.n++;
+        const os = await d.tnFetch(c.env, 'GET', `/orders?created_at_min=${encodeURIComponent(iso)}&per_page=200&fields=id,status,products`);
+        for (const o of Array.isArray(os) ? os : []) {
+          if (o.status === 'cancelled') continue;
+          for (const p of o.products || []) if (String(p.variant_id) === String(m.var)) n += Number(p.quantity) || 0;
+        }
+      }
+      return n;
+    } catch (e) { console.error('sync vendidas', m.plat, m.item, e.message || e); return null; }
+  }
+
   // ---------------------------------------------------------- conciliar
 
   // opts.dry: solo calcula. opts.init: permite ponerle stock a un grupo que todavía no arrancó.
   async function reconcile(c, gid, opts = {}) {
-    const rs = await rows(q(c, `SELECT g.stock AS s, g.ver AS ver, g.nombre AS gn, m.plat, m.item, m.var, m.nombre, m.visto, m.pend, m.ts
+    const rs = await rows(q(c, `SELECT g.stock AS s, g.ver AS ver, g.nombre AS gn, g.ts AS gts, m.plat, m.item, m.var, m.nombre, m.visto, m.pend, m.ts
       FROM grupo g JOIN miembro m ON m.grupo_id = g.id WHERE g.id = ?`, gid));
     if (!rs.length) return null;
-    const S = rs[0].s, ver = rs[0].ver, nombre = rs[0].gn;
+    const S = rs[0].s, ver = rs[0].ver, nombre = rs[0].gn, gts = rs[0].gts || 0;
     const nuevo = S === null || S === undefined;
     if (nuevo && !opts.init) return { gid, nombre, omitido: 'el grupo todavía no arrancó' };
 
@@ -100,6 +134,7 @@ export function makeSync(d) {
     const gracia = m => !nuevo && t - (m.ts || 0) < GRACIA;
 
     let newS, ventas = 0, repo = 0;
+    const manuales = [];
     if (nuevo) {
       const mlv = live.filter(m => m.plat === 'ML').map(m => m.cur);
       if (!mlv.length) {
@@ -109,14 +144,28 @@ export function makeSync(d) {
       newS = Math.max(...mlv); // arranca con el stock más alto de ML
     } else {
       const ups = new Map(); // publicaciones de ML que comparten stock entre sí: su venta cuenta una sola vez
+      const desde = Math.max(0, gts - 5 * 60000);
       for (const m of live) {
         if (m.pend || m.visto === null || m.visto === undefined || m.cur === null || gracia(m)) continue;
-        const dif = m.visto - m.cur;
-        if (dif > 0) { if (m.up) ups.set(m.up, Math.max(ups.get(m.up) || 0, dif)); else ventas += dif; }
+        let dif = m.visto - m.cur;
+        if (dif > 0) {
+          // ¿Venta o baja manual? Se cuentan las unidades vendidas de ese miembro desde la última conciliación.
+          // Si comparte stock con otra publicación (mismo user_product), ML le baja sin pedido propio: se toma como venta.
+          const compartido = m.up && live.filter(x => x.up === m.up).length > 1;
+          const vend = compartido ? null : await vendidas(c, m, desde);
+          if (vend !== null && dif > vend) { manuales.push({ m, dif, vend }); dif = vend; }
+          if (dif > 0) { if (m.up) ups.set(m.up, Math.max(ups.get(m.up) || 0, dif)); else ventas += dif; }
+        }
         else if (dif < 0 && m.plat === 'ML') repo = Math.max(repo, -dif);
       }
       for (const v of ups.values()) ventas += v;
       newS = Math.max(0, S - ventas + repo);
+      // Baja manual: el grupo toma el número que cargaron (el más bajo si hubo varias), menos lo que se vendió en los demás.
+      if (manuales.length) {
+        const base = Math.min(...manuales.map(x => x.m.cur));
+        const otras = Math.max(0, ventas - Math.max(...manuales.map(x => x.vend)));
+        newS = Math.max(0, base - otras + repo);
+      }
     }
 
     // Tope opcional: ningún grupo queda con más de SYNC_MAX unidades publicadas.
@@ -128,7 +177,7 @@ export function makeSync(d) {
     const esperar = live.filter(m => m.cur !== newS && !cambio && gracia(m) && !m.pend);
     const toWrite = live.filter(m => m.cur !== newS && !esperar.includes(m));
     const limpiar = live.filter(m => m.pend && m.cur === newS);
-    const res = { gid, nombre, antes: nuevo ? null : S, stock: newS, ventas, repo, miembros: ms, escribir: toWrite, errores: [] };
+    const res = { gid, nombre, antes: nuevo ? null : S, stock: newS, ventas, repo, manuales: manuales.map(x => ({ plat: x.m.plat, item: x.m.item, var: x.m.var, antes: x.m.visto, ahora: x.m.cur, vendidas: x.vend })), miembros: ms, escribir: toWrite, errores: [] };
     if (opts.dry) return res;
 
     if (!cambio && !toWrite.length && !limpiar.length && !esperar.length) {
@@ -149,7 +198,8 @@ export function makeSync(d) {
     st.push(DB.prepare('DELETE FROM cola WHERE grupo_id = ? AND ts <= ?').bind(gid, t));
     if (esperar.length) st.push(DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, t + GRACIA));
     if (cambio) {
-      const txt = nuevo ? `arranque en ${newS}` : `${S} → ${newS}` + (ventas ? ` (ventas ${ventas})` : '') + (repo ? ` (reposición ${repo})` : '');
+      const txt = nuevo ? `arranque en ${newS}` : `${S} → ${newS}` + (ventas ? ` (ventas ${ventas})` : '') + (repo ? ` (reposición ${repo})` : '')
+        + (manuales.length ? ` (baja manual: ${manuales.map(x => `${x.m.plat} ${x.m.item} ${x.m.visto}→${x.m.cur}, vendidas ${x.vend}`).join('; ')})` : '');
       st.push(DB.prepare('INSERT INTO log (ts, grupo_id, txt) VALUES (?, ?, ?)').bind(t, gid, txt));
     }
     if (nuevo) {
@@ -177,6 +227,11 @@ export function makeSync(d) {
     if (res.errores.length) fin.push(DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, Date.now() + 10 * 60000));
     if (fin.length) { c.n++; await DB.batch(fin); }
 
+    if (manuales.length && d.sendTelegram) {
+      c.n++;
+      const det = manuales.map(x => `• ${x.m.plat} ${esc(x.m.nombre || x.m.item)}: ${x.m.visto} → <b>${x.m.cur}</b> (vendidas ${x.vend})`).join('\n');
+      await d.sendTelegram(c.env, `✋ <b>Baja manual de stock</b> · ${esc(nombre)}\n${det}\nEl grupo pasó de ${S} a <b>${newS}</b> y lo copié a todas las publicaciones.`).catch(() => {});
+    }
     if (cambio && !nuevo && String(c.env.SYNC_AVISOS || '') === '1' && d.sendTelegram) {
       c.n++;
       await d.sendTelegram(c.env, `🔄 <b>${esc(nombre)}</b>\nStock ${S} → <b>${newS}</b>. Actualicé ${done.length} publicaciones.`).catch(() => {});
