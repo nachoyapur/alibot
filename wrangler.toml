@@ -36,6 +36,8 @@ SALUD_CHAT_ID = "-5328694124"
 ENVIOS_HOJA_URL = "https://script.google.com/macros/s/AKfycbzG4Ja3Uo8_0XRaSOoF1jLylNIR3UPi0LoECiUWv3riKiZu6gQHOqa_0L0yZgSUjewTzA/exec"
 # Grupo de Telegram "depo" para los avisos de cambios en pedidos (src/mensajes.js). Puede ir el número o el nombre del grupo.
 MENSAJES_CHAT = "-5258365143"
+# Grupo de Telegram de los avisos de publicaciones moderadas o pausadas por ML (src/infracciones.js). Número o nombre.
+INFRACCIONES_CHAT = "alibot general"
 # Clave de la página de control de pedidos del depósito (src/deposito.js). Solo sirve para saber si un envío es Flex o Colecta.
 DEPOSITO_KEY = "dep_f93ee7f05ae64f611fb8aff7"
 # Carrito abandonado por WhatsApp (src/carritos.js, 2/12/2026). "off" = el cron no hace nada (la página /carritos

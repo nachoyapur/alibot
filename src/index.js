@@ -86,6 +86,7 @@ import { makeStockLote } from './stock_lote.js';
 import { makePanel } from './panel.js';
 import { pagina as bismPagina } from './bism_prueba.js';
 import { icono } from './icono.js';
+import { makeInfracciones } from './infracciones.js';
 import { makePanelExtra } from './panel_extra.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 import { makeMayoPerfit } from './mayo_perfit.js';
@@ -148,6 +149,27 @@ export default {
       if (path.startsWith('/img/')) return imagenes.handle(req, env, url);
 
       // Solo lectura para Claude, con su propia clave (src/leer.js, 6/11/2026).
+      // Diagnóstico de solo lectura para Claude (28/12/2026): log del sync, alertas en cola y estado de avisos de stock.
+      // /leer/diag?keys=MLA123:456,MLA789:012&grupo=Celebremos
+      if (path === '/leer/diag') {
+        const clave = String(req.headers.get('x-clave') || '');
+        if (!env.LECTURA_KEY || clave !== String(env.LECTURA_KEY).trim()) return json({ error: 'no autorizado' }, 401);
+        const keys = String(url.searchParams.get('keys') || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 60);
+        const grupo = String(url.searchParams.get('grupo') || '');
+        const th = await loadThresholds(env);
+        const st = JSON.parse((await env.KV.get('state')) || '{}');
+        let pend = []; try { pend = JSON.parse((await env.KV.get('alertas_pend')) || '[]'); } catch {}
+        const log = env.DB ? ((await env.DB.prepare(`SELECT l.ts, g.nombre, l.txt FROM log l JOIN grupo g ON g.id = l.grupo_id
+          WHERE g.nombre LIKE ? ORDER BY l.id DESC LIMIT 300`).bind('%' + grupo + '%').all()).results || []) : [];
+        const grupos = env.DB ? ((await env.DB.prepare('SELECT id, nombre, stock, ts FROM grupo WHERE nombre LIKE ?').bind('%' + grupo + '%').all()).results || []) : [];
+        return json({
+          init_done: !!(await env.KV.get('init_done')), umbrales: th.size, estado_avisos: Object.keys(st).length,
+          alertas_en_cola: pend.length, cola_primeras: pend.slice(0, 15).map(a => `${a.id}:${a.varId} ${a.variation} ${a.qty}/${a.thr} ${a.level}`),
+          claves: keys.map(k => ({ k, umbral: th.get(k) ?? th.get(k.split(':')[0]) ?? null, estado: st[k] || null })),
+          chats: JSON.parse((await env.KV.get('chats_seen')) || '{}'),
+          grupos, log: log.map(l => `${new Date(l.ts).toISOString().slice(0, 16)} ${l.nombre}: ${l.txt}`),
+        });
+      }
       if (path.startsWith('/leer/')) return leer.handle(req, env, url);
       // Estado de cada parte del bot (src/salud.js): con la clave de solo lectura o la de administrador.
       if (path === '/salud/estado' && ((env.LECTURA_KEY && req.headers.get('x-clave') === env.LECTURA_KEY) || (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY))) return salud.handle(req, env, url);
@@ -515,6 +537,8 @@ export default {
       await V('preguntas', () => preguntas.cron(env));
       // Hoja de envíos (src/envios_hoja.js, 4/12/2026).
       await V('envios_hoja', () => enviosHoja.tick(env));
+      // Publicaciones moderadas o pausadas por ML (src/infracciones.js, 28/12/2026).
+      await V('infracciones', () => infracciones.tick(env));
     })());
     else if (event.cron === '3,13,23,33,43,53 * * * *') ctx.waitUntil((async () => {
       // Carritos y mensajes de posventa (src/mensajes.js, 4/12/2026) en paralelo: uno no frena al otro.
@@ -1404,6 +1428,7 @@ const leer = makeLeer({ mlGet, adsFetch, tnFetch });
 const deposito = makeDeposito({ mlGet });
 const depositoPanel = makeDepositoPanel({ mlGet });
 const mensajes = makeMensajes({ mlGet, sendTelegram });
+const infracciones = makeInfracciones({ mlGet, sendTelegram });
 const salud = makeSalud({ sendTelegram });
 const imagenes = makeImagenes();
 const promosFlujo = makePromosFlujo({ mlGet, mlSend });
