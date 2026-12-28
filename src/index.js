@@ -85,6 +85,7 @@ import { makeSalud } from './salud.js';
 import { makeStockLote } from './stock_lote.js';
 import { makePanel } from './panel.js';
 import { pagina as bismPagina } from './bism_prueba.js';
+import { icono } from './icono.js';
 import { makePanelExtra } from './panel_extra.js';
 import { makeEnviosHoja } from './envios_hoja.js';
 import { makeMayoPerfit } from './mayo_perfit.js';
@@ -95,6 +96,7 @@ const AUTH = 'https://auth.mercadolibre.com.ar/authorization';
 export default {
   async fetch(req, env, ctx) {
     // Panel PF: en su propio dominio solo responde el panel (login con mail por Cloudflare Access).
+    if (env.PANEL_HOST && new URL(req.url).hostname === String(env.PANEL_HOST).trim()) { const ic = icono(new URL(req.url).pathname); if (ic) return ic; }
     if (env.PANEL_HOST && new URL(req.url).hostname === String(env.PANEL_HOST).trim()) return panel.handle(req, env, new URL(req.url), r => this.fetch(r, env, ctx));
     const url = new URL(req.url);
     const path = url.pathname;

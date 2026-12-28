@@ -9,6 +9,8 @@
 // Herramientas del panel. Las que tienen "pagina" reusan las páginas que ya existen en el bot: el panel las abre
 // en su dominio, les pone la clave por dentro (el usuario nunca la ve) y deja pasar SOLO las rutas de "rutas".
 // clave: 'hermano' usa HERMANO_KEY (ya limitada a estas páginas); 'admin' usa ADMIN_KEY.
+import { ICONO_HEAD } from './icono.js';
+
 export const PERMISOS = {
   ml_stock: { grupo: 'ml', nombre: 'Cambios de stock ML', desc: 'Cambiar el stock de muchas publicaciones o variantes de una vez, con simular y deshacer.', listo: true, propio: 'stock' },
   ml_precios: { grupo: 'ml', nombre: 'Precios ML con promos', desc: 'Sacar promos, cambiar el precio de lista y chequear (lista "MLA;precio de lista;precio final").', listo: true, pagina: '/promos/flujo', rutas: ['/promos/flujo'], clave: 'hermano' },
@@ -206,7 +208,7 @@ export function makePanel({ stockLote, sendTelegram, extra }) {
 }
 
 const PAGINA = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Panel PF</title><style>
+${ICONO_HEAD}<title>Panel PF</title><style>
 :root{--f:#f4f5f7;--c:#fff;--t:#1d1d1f;--g:#6b7280;--b:#e5e7eb;--a:#1a73e8}
 *{box-sizing:border-box}body{margin:0;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;background:var(--f);color:var(--t)}
 header{background:#1f2430;color:#fff;padding:12px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
