@@ -11,7 +11,10 @@ const PNG = {
 };
 const MANIFEST = {"name": "Panel PF", "short_name": "Panel PF", "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#1b1a35", "theme_color": "#1f2430", "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}, {"src": "/icon-512-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]};
 
-export const ICONO_HEAD = '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" type="image/png" href="/favicon.png"><meta name="theme-color" content="#1f2430"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Panel PF"><meta name="apple-mobile-web-app-status-bar-style" content="black">';
+// El ícono va adentro de la página (data:), porque el iPhone lo pide sin el login de Cloudflare Access y le rebotaba.
+export const ICONO_HEAD = '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="data:image/png;base64,' + PNG['/apple-touch-icon.png'] + '"><link rel="icon" type="image/png" href="/favicon.png"><meta name="theme-color" content="#1f2430"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Panel PF"><meta name="apple-mobile-web-app-status-bar-style" content="black">';
+
+for (const i of MANIFEST.icons) i.src = 'data:image/png;base64,' + PNG[i.src];
 
 export function icono(path) {
   if (path === '/manifest.webmanifest') return new Response(JSON.stringify(MANIFEST), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'public, max-age=86400' } });
