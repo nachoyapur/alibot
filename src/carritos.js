@@ -133,6 +133,18 @@ export function makeCarritos(d) {
       recuperado: ok.reduce((a, e) => a + e.totalPedido, 0), enviadoTotal: lista.reduce((a, e) => a + e.total, 0), lista: lista.slice(0, 200) };
   }
 
+  // ¿El cliente habló con nosotros (Lali o el equipo) en las últimas 24 h? Ahí no se le manda el recordatorio
+  // (pedido de Tobias, 28/12/26: le llegó a uno que ya estaba hablando con el equipo). Si no se puede saber, se manda.
+  async function chatActivo(env, to) {
+    if (!env.CARRITOS_BAJA_KEY) return false;
+    const base = String(env.LALI_URL || 'https://bot-whatsapp-pf-production.up.railway.app').replace(/\/$/, '');
+    try {
+      const r = await fetch(`${base}/api/chat-activo`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-clave': String(env.CARRITOS_BAJA_KEY).trim() }, body: JSON.stringify({ tel: to }), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return false;
+      return Boolean((await r.json()).activo);
+    } catch (e) { console.log('[carritos] no se pudo consultar a Lali si hay chat activo:', e.message); return false; }
+  }
+
   // Le avisa a Lali (bot de WhatsApp) cada recordatorio que salió, así aparece en su panel con los tildes
   // y el bot sabe de qué le hablan si el cliente contesta. Si falla no corta nada: el mensaje ya salió.
   async function alPanel(env, to, nombre, productos, link, resp) {
@@ -252,6 +264,7 @@ export function makeCarritos(d) {
       else if (compraron.has(mail) || compraron.has(to)) f.estado = 'saltado: ya compró';
       else if (await env.KV.get(`carritobaja:${to}`)) f.estado = 'saltado: pidió la baja';
       else if (await env.KV.get(`carritotel:${to}`)) f.estado = `saltado: ya le escribimos en los últimos ${c.diasEntre} días`;
+      else if (modo === 'on' && await chatActivo(env, to)) f.estado = 'saltado: está hablando con nosotros (chat de las últimas 24 h)';
       else if (intentos >= c.max || (modo === 'on' && enviadosHoy >= c.maxDia)) { f.estado = 'queda para la próxima corrida'; if (modo === 'on') await env.KV.put(`carritocola:${k.id}`, '1', { expirationTtl: 6 * 3600 }); filas.push(f); continue; }
       else if (modo === 'simular') { f.estado = 'se mandaría'; enviados++; intentos++; }
       else {
@@ -374,5 +387,5 @@ const t=document.getElementById('rt');t.style.display='';t.querySelector('tbody'
 async function go(modo){document.getElementById('m').textContent='Revisando...';pinta(await (await fetch('/carritos/correr?'+K+'&modo='+modo,{method:'POST'})).json());estadoPausa(await (await fetch('/carritos/estado?'+K)).json())}
 fetch('/carritos/estado?'+K).then(r=>r.json()).then(d=>{pinta(d);pintaCalidad(d)});</script>`;
   }
-  return { tick, estado, page, telWA, listaProductos, baja, quitarBaja, reanudar, avisar, resultados };
+  return { tick, estado, page, telWA, listaProductos, baja, quitarBaja, reanudar, avisar, resultados, calidadWA: env => calidad(env, cfg(env)) };
 }

@@ -570,12 +570,23 @@ export default {
 
 // Líneas propias para el parte diario: cambios en pedidos de las últimas 24 horas.
 async function parteExtra(env) {
+  const L = [];
+  // Calidad del número de WhatsApp de carritos (pedido de Tobias, 29/12/2026).
+  if (env.WA_TOKEN && env.WA_PHONE_ID) {
+    try {
+      const q = await carritos.calidadWA(env);
+      const r = String(q.quality_rating || '?').toUpperCase();
+      const ic = r === 'GREEN' ? '🟢' : r === 'YELLOW' ? '🟡' : r === 'RED' ? '🔴' : '⚪';
+      const nom = { GREEN: 'alta', YELLOW: 'media', RED: 'baja' }[r] || r.toLowerCase();
+      L.push(`${ic} WhatsApp ${esc(q.display_phone_number || '')}: calidad ${nom}${q.messaging_limit_tier ? ' · límite ' + esc(String(q.messaging_limit_tier).replace('TIER_', '')) + ' por día' : ''}`);
+    } catch (e) { L.push(`⚪ WhatsApp: no pude leer la calidad del número (${esc(String(e.message || e).slice(0, 80))})`); }
+  }
   try {
     const desde = new Date(Date.now() - 864e5).toISOString();
     const r = await env.DB.prepare('SELECT COUNT(*) n, SUM(CASE WHEN hecho = 0 THEN 1 ELSE 0 END) pend FROM msj_cambios WHERE creado >= ?').bind(desde).first();
-    if (r && r.n) return [`✏️ Cambios en pedidos (24 h): ${r.n} detectados, ${r.pend || 0} sin marcar como hechos en el tablero del depo.`];
+    if (r && r.n) L.push(`✏️ Cambios en pedidos (24 h): ${r.n} detectados, ${r.pend || 0} sin marcar como hechos en el tablero del depo.`);
   } catch (e) { /* la tabla todavía no existe */ }
-  return [];
+  return L;
 }
 
 // ---------------------------------------------------------------- OAuth ML
