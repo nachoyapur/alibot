@@ -21,7 +21,7 @@ export function makeInfracciones({ mlGet, sendTelegram }) {
 
   async function tick(env, forzar = false) {
     const seller = String(env.ML_SELLER_ID || '277039120');
-    const r = await mlGet(env, `/moderations/infractions/${seller}?limit=30&offset=0`);
+    const r = await mlGet(env, `/moderations/infractions/${seller}?limit=20&offset=0`);
     const lista = (r && r.infractions) || [];
     const raw = await env.KV.get('infr_vistas');
     const vistas = new Set(raw ? JSON.parse(raw) : []);
