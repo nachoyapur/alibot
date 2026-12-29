@@ -24,6 +24,8 @@ const ESPERA_MANUAL = 12 * 60000; // una baja sin pedido se confirma como manual
 
 export function makeSync(d) {
   const on = env => !!env.DB && String(env.SYNC_MODE || '').trim().toLowerCase() === 'on';
+  // SYNC_TN = "off" (29/12/2026, pedido de Tobias): el sync es solo entre publicaciones de ML; Tiendanube no se lee ni se escribe.
+  const tnOn = env => String(env.SYNC_TN || 'on').trim().toLowerCase() !== 'off';
   const ctxOf = env => ({ env, n: 0, cache: new Map() });
   const q = (c, sql, ...a) => { c.n++; return c.env.DB.prepare(sql).bind(...a); };
   const rows = async st => (await st.all()).results || [];
@@ -45,6 +47,7 @@ export function makeSync(d) {
   }
 
   async function readTn(c, pids) {
+    if (!tnOn(c.env)) return;
     for (const pid of pids) {
       if (c.cache.has('TN' + pid)) continue;
       c.n++;
@@ -68,6 +71,7 @@ export function makeSync(d) {
       if (vars.length) return { skip: 'ahora tiene variantes en ML' };
       return { cur: it.available_quantity ?? 0, up: it.user_product_id || null };
     }
+    if (!tnOn(c.env)) return { skip: 'Tiendanube apagado en el sync (SYNC_TN=off)' };
     const p = c.cache.get('TN' + m.item);
     if (!p) return { skip: 'no existe en Tiendanube' };
     const v = (p.variants || []).find(x => String(x.id) === String(m.var));
@@ -310,7 +314,7 @@ export function makeSync(d) {
 
   // Aviso de Tiendanube: { event, id }
   async function onTn(env, body) {
-    if (!on(env) || !body || !body.id) return;
+    if (!on(env) || !tnOn(env) || !body || !body.id) return;
     const c = ctxOf(env);
     const ev = String(body.event || '');
     let ms = [];
@@ -340,7 +344,7 @@ export function makeSync(d) {
     const room = k => c.n + k <= TOPE - 2; // deja lugar para el guardado final
 
     // Pedidos nuevos o modificados en Tiendanube desde la última vez
-    if (room(4)) try {
+    if (tnOn(env) && room(4)) try {
       const since = (await kvGet(c, 'tn_desde')) || new Date(t - 30 * 60000).toISOString();
       c.n++;
       const os = await d.tnFetch(env, 'GET', `/orders?updated_at_min=${encodeURIComponent(since)}&per_page=50&fields=id,products`);
@@ -366,7 +370,7 @@ export function makeSync(d) {
     }
 
     // Una página de productos de Tiendanube
-    if (room(3)) {
+    if (tnOn(env) && room(3)) {
       const pg = parseInt((await kvGet(c, 'tn_page')) || '1', 10) || 1;
       c.n++;
       const ps = await d.tnFetch(env, 'GET', `/products?page=${pg}&per_page=200&fields=id,variants`);

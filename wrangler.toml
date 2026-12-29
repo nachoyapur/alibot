@@ -75,6 +75,8 @@ SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSCM1xCezaJ9u_x
 
 # Sincronización de stock con Tiendanube: "off" no escribe nada, "on" la enciende.
 SYNC_MODE = "on"
+# SYNC_TN = "off": el sync es solo entre publicaciones de ML (Tiendanube no se lee ni se escribe). "on" para volver a incluirla.
+SYNC_TN = "off"
 # Stock máximo que puede tener un grupo. Vacío = sin tope.
 SYNC_MAX = "100"
 # "1" = manda un Telegram por cada cambio de stock que sincroniza.
