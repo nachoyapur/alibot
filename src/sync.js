@@ -9,7 +9,8 @@
 //   2. Lo que bajó contra `visto` se compara con las ventas reales de ese miembro (pedidos de ML o de Tiendanube
 //      desde la última conciliación). Lo que coincide con ventas se resta del stock del grupo. Si bajó MÁS que lo
 //      vendido, es una baja manual (alguien cargó el stock a mano): el grupo pasa a ese número y se avisa por
-//      Telegram (28/12/2026: antes toda baja se tomaba como venta).
+//      Telegram (28/12/2026: antes toda baja se tomaba como venta). Desde el 29/12 eso vale solo para ML: una baja
+//      manual en Tiendanube no cambia el grupo, se avisa y Tiendanube vuelve al stock del grupo.
 //      Lo que subió en ML es una reposición: se suma (ML es la referencia).
 //      Lo que subió en Tiendanube se ignora y se pisa.
 //   3. Escribe el stock nuevo en todos los miembros que estén distintos.
@@ -135,7 +136,7 @@ export function makeSync(d) {
     const gracia = m => !nuevo && t - (m.ts || 0) < GRACIA;
 
     let newS, ventas = 0, repo = 0;
-    const manuales = [], retener = [], kvPend = [];
+    const manuales = [], retener = [], kvPend = [], ignoradosTN = [];
     if (nuevo) {
       const mlv = live.filter(m => m.plat === 'ML').map(m => m.cur);
       if (!mlv.length) {
@@ -163,7 +164,11 @@ export function makeSync(d) {
             if (!mismo) { kvPend.push(kvSet(c, k, `${t}|${m.cur}`)); retener.push(m); continue; }
             if (t - desdeCuando < ESPERA_MANUAL) { retener.push(m); continue; }
             kvPend.push(kvSet(c, k, `0|x`));
-            manuales.push({ m, dif, vend }); dif = vend;
+            // 29/12/2026 (pedido de Tobias): el stock lo manda ML. Una baja manual en Tiendanube NO cambia el grupo:
+            // solo se avisa, y Tiendanube vuelve a quedar con el stock del grupo.
+            if (m.plat === 'TN') ignoradosTN.push({ m, dif, vend });
+            else manuales.push({ m, dif, vend });
+            dif = vend;
           }
           if (dif > 0) { if (m.up) ups.set(m.up, Math.max(ups.get(m.up) || 0, dif)); else ventas += dif; }
         }
@@ -215,6 +220,7 @@ export function makeSync(d) {
     st.push(...kvPend);
     if (cambio) {
       const txt = nuevo ? `arranque en ${newS}` : `${S} → ${newS}` + (ventas ? ` (ventas ${ventas})` : '') + (repo ? ` (reposición ${repo})` : '')
+        + (ignoradosTN.length ? ` (cambio manual en TN ignorado: ${ignoradosTN.map(x => `${x.m.item} ${x.m.visto}→${x.m.cur}`).join('; ')})` : '')
         + (manuales.length ? ` (baja manual: ${manuales.map(x => `${x.m.plat} ${x.m.item} ${x.m.visto}→${x.m.cur}, vendidas ${x.vend}`).join('; ')})` : '');
       st.push(DB.prepare('INSERT INTO log (ts, grupo_id, txt) SELECT ?, ?, ? WHERE (SELECT ver FROM grupo WHERE id = ?) = ?').bind(t, gid, txt, gid, ver));
     }
@@ -243,6 +249,11 @@ export function makeSync(d) {
     if (res.errores.length) fin.push(DB.prepare('INSERT OR REPLACE INTO cola (grupo_id, ts) VALUES (?, ?)').bind(gid, Date.now() + 10 * 60000));
     if (fin.length) { c.n++; await DB.batch(fin); }
 
+    if (ignoradosTN.length && d.sendTelegram) {
+      c.n++;
+      const det = ignoradosTN.map(x => `• ${esc(x.m.nombre || x.m.item)}: ${x.m.visto} → <b>${x.m.cur}</b> (vendidas ${x.vend})`).join('\n');
+      await d.sendTelegram(c.env, `⚠️ <b>Cambio manual en Tiendanube</b> · ${esc(nombre)}\n${det}\nNo lo copié a Mercado Libre: el stock lo manda ML. Tiendanube vuelve a quedar en <b>${newS}</b>. Si había que bajarlo, hacelo en ML (panel → Cambios de stock ML).`, {}, String(c.env.GENERAL_CHAT || '').trim() || null).catch(() => {});
+    }
     if (manuales.length && d.sendTelegram) {
       c.n++;
       const det = manuales.map(x => `• ${x.m.plat} ${esc(x.m.nombre || x.m.item)}: ${x.m.visto} → <b>${x.m.cur}</b> (vendidas ${x.vend})`).join('\n');
