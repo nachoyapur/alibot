@@ -33,6 +33,8 @@ function hace(iso) {
 }
 
 export function makeSalud({ sendTelegram }) {
+  // Avisos de fallas y de "volvió a andar": al grupo BOT GENERAL (GENERAL_CHAT, pedido de Tobias 29/12/2026); el parte diario sigue en HQ.
+  const chatFallas = env => String(env.GENERAL_CHAT || '').trim() || chat(env);
   const chat = env => String(env.SALUD_CHAT_ID || String(env.COMMAND_CHAT_IDS || '').split(',')[0] || '').trim() || null;
   let listo = false;
   async function tablas(env) {
@@ -55,7 +57,7 @@ export function makeSalud({ sendTelegram }) {
       await env.DB.prepare('INSERT INTO salud_dia (dia, modulo, ok) VALUES (?, ?, 1) ON CONFLICT(dia, modulo) DO UPDATE SET ok = ok + 1').bind(diaAR(), modulo).run();
       // Un solo "volvió a andar" por cada aviso de falla (el UPDATE es atómico: si corren dos a la vez, solo uno lo manda).
       const r = await env.DB.prepare('UPDATE salud SET abierto = 0 WHERE modulo = ? AND abierto = 1').bind(modulo).run();
-      if (r && r.meta && r.meta.changes) await sendTelegram(env, `✅ <b>Volvió a andar:</b> ${esc((PARTES[modulo] || {}).nombre || modulo)}`, {}, chat(env)).catch(() => {});
+      if (r && r.meta && r.meta.changes) await sendTelegram(env, `✅ <b>Volvió a andar:</b> ${esc((PARTES[modulo] || {}).nombre || modulo)}`, {}, chatFallas(env)).catch(() => {});
     } catch (e) { console.error('salud ok', e); }
   }
 
@@ -70,7 +72,7 @@ export function makeSalud({ sendTelegram }) {
         .bind(modulo, ahora, msg, avisar ? ahora : null, avisar ? ahora : null).run();
       if (avisar) await env.DB.prepare('UPDATE salud SET abierto = 1 WHERE modulo = ?').bind(modulo).run();
       await env.DB.prepare('INSERT INTO salud_dia (dia, modulo, err) VALUES (?, ?, 1) ON CONFLICT(dia, modulo) DO UPDATE SET err = err + 1').bind(diaAR(), modulo).run();
-      if (avisar) await sendTelegram(env, `⚠️ <b>Falló: ${esc((PARTES[modulo] || {}).nombre || modulo)}</b>\n<code>${esc(msg.split('\n').slice(0, 3).join('\n'))}</code>\n\nSi se repite, pasale este mensaje a Claude.`, {}, chat(env)).catch(() => {});
+      if (avisar) await sendTelegram(env, `⚠️ <b>Falló: ${esc((PARTES[modulo] || {}).nombre || modulo)}</b>\n<code>${esc(msg.split('\n').slice(0, 3).join('\n'))}</code>\n\nSi se repite, pasale este mensaje a Claude.`, {}, chatFallas(env)).catch(() => {});
     } catch (e) { console.error('salud fallo', e); }
   }
 
