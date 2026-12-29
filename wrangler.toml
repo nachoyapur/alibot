@@ -29,7 +29,7 @@ bucket_name = "pf-mails"
 PANEL_HOST = "gestionpf.com.ar"
 ACCESS_TEAM = "snowy-limit-41b8"
 ACCESS_AUD = "e98fb301eb391ab602ff7093e721ed7f71fc759c5e5987e52bf7a127ffb277a2"
-PANEL_DUENO = "tobiasyapurali@gmail.com"
+PANEL_DUENO = "tobiasyapurali@gmail.com,nachoyapur@gmail.com"
 # Grupo de Telegram "HQ BOT": avisos de fallas y parte diario de las 8:30 (src/salud.js).
 SALUD_CHAT_ID = "-5328694124"
 # Hoja de envíos (src/envios_hoja.js, 4/12/2026): dirección del Apps Script que escribe "envios claude 2026". Vacía = apagado.
