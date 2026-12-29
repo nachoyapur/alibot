@@ -229,7 +229,7 @@ label.ck{display:block;font-size:14px}label.ck input{width:auto;margin-right:6px
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const api=(p,b)=>fetch(p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
 let yo=null,lote=null;const M=()=>document.getElementById('m');
-async function ini(){yo=await api('/api/yo');document.getElementById('yo').textContent=yo.nombre+' · '+yo.email;
+async function ini(){yo=await api('/api/yo');/* 29/12/2026: Tobias pidió sacar el nombre y el mail de la barra */
  const G=[['ml','Mercado Libre'],['tn','Tiendanube minorista'],['tnm','Tiendanube mayorista']];const t=G.filter(g=>Object.entries(yo.catalogo).some(([k,v])=>v.grupo===g[0]&&yo.permisos.includes(k)));if(yo.dueno)t.push(['usuarios','Usuarios'],['historial','Historial']);
  document.getElementById('nav').innerHTML=t.map(x=>'<button data-t="'+x[0]+'" onclick="ir(this.dataset.t)">'+x[1]+'</button>').join('');ir(t.length?t[0][0]:'nada')}
 function ir(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.body.classList.remove('full');if(['ml','tn','tnm'].includes(t)){grupo=t;inicio()}else if(t==='nada')M().innerHTML='<div class="card">Todavía no tenés herramientas habilitadas.</div>';else({stock,usuarios,historial})[t]()}let grupo='ml';
