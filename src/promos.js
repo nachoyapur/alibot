@@ -37,10 +37,10 @@ const TOPE = 40;          // pedidos (ML + base) por paso
 const BAJA_MAX = 12;      // ajustes de precio: % máximo que se puede bajar el precio de hoy
 const RESERVA = 3;        // lo que se guarda para cerrar el paso
 const MAX_PROPIO = 15;    // % máximo a cargo del vendedor (platos de sitio e individuales)
-const MAX_PROPIO_RESTO = 10; // % máximo a cargo propio en el resto (simulador de costos, 14/12/2026)
-export const PCT = 5;            // % en campañas de precio libre (antes 10; baja del 14/12/2026)
-export const PCT_PLATO = 15;     // % si es plato de sitio: entre 15% y 18% (Tobias, 14/12/2026)
-const PLATO_TOPE_REDONDO = 18;   // platos de sitio: el redondeo a 499/999 no pasa de 18%
+const MAX_PROPIO_RESTO = 15; // % máximo a cargo propio en el resto (vuelve a 15 el 30/12/2026; del 14 al 30/12 fue 10)
+export const PCT = 10;           // % en campañas de precio libre (vuelve a 10 el 30/12/2026; del 14 al 30/12 fue 5)
+export const PCT_PLATO = 15;     // % si es plato de sitio: entre 15% y 20% (vuelve el 30/12/2026; del 14 al 30/12 fue 15–18)
+const PLATO_TOPE_REDONDO = 20;   // platos de sitio: el redondeo a 499/999 no pasa de 20% (del 14 al 30/12 fue 18)
 const TOPE_REDONDO = 15;  // redondeo a 499/999: el descuento no pasa de esto (20 en platos de sitio)
 const PLATO_MAX = 20;     // platos de sitio en promos de precio libre: pueden bajar hasta 20% para quedar en 499/999 (Tobias, 10/11/2026)
 const HORA_UTC = 10 * 60;        // 7:00 de Buenos Aires (antes 8:10; cambio del 2/11/2026)
@@ -123,7 +123,7 @@ export const esPDS = (...t) => esPlato(...t) || esIndividual(...t);
 
 // Precio final de la promo propia y de las campañas de precio libre (reglas del 14/12/2026, Tobias):
 //   - Apunta siempre al % de la regla (5%; 15% en platos de sitio) y redondea hacia abajo al 499/999.
-//   - Puede ir hasta el tope (15%; 18% en platos de sitio) solo para: llegar al 499/999, salir de una zona de escalón
+//   - Puede ir hasta el tope (15%; 20% en platos de sitio) solo para: llegar al 499/999, salir de una zona de escalón
 //     de ML, o entrar en el rango de precio que exige ML ("mejor 15% que nada").
 //   - Zona de escalón: siempre baja al 999 de abajo, aunque pase el tope (hasta 20%). Nunca menos del 5%.
 export function precioPromo(orig, pct, { pesoG = null, serv = false, plato = false, mn = null, mx = null } = {}) {
@@ -197,7 +197,7 @@ export function decidir(tipo, c, promo, info) {
     if (pp && pp.precio) {
       return { sumar: true, clase: 'precio', pct: pp.pct, plato, precio: pp.precio, redondo: !pp.nota, body: { promotion_id: promo.id, promotion_type: tipo, deal_price: pp.precio } };
     }
-    // Sin precio posible dentro de 5–15% (15–18% en platos de sitio) o fuera de zona: no se suma.
+    // Sin precio posible dentro de 10–15% (15–20% en platos de sitio) o fuera de zona: no se suma.
     if (pp) return saltar('precio', /rango|descuento/.test(pp.nota) ? 'fuera del rango de ML' : pp.nota, { plato });
     const pct = pct0;
     const precio = r2(orig * (100 - pct) / 100);
@@ -311,7 +311,7 @@ export function armarResumen(st, filas) {
     const o = porPromo.get(k) || { n: 0, pl: 0 };
     o.n += f.n; o.pl += f.pl || 0; porPromo.set(k, o);
   }
-  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 15–18% por plato de sitio)` : ''}`);
+  for (const [k, o] of porPromo) L.push(`• ${esc(k)}: ${o.n}${o.pl ? ` (${o.pl} al 15–20% por plato de sitio)` : ''}`);
   const mx = cl => Math.max(0, ...hechas.filter(f => f.clase === cl).map(f => f.mx || 0));
   if (hechas.some(f => f.clase === 'aporte' || f.clase === 'relampago')) {
     L.push(`Parte propia máxima: aportes ${coma(mx('aporte'))}%, relámpago ${coma(mx('relampago'))}%`);
@@ -349,7 +349,7 @@ export function armarResumen(st, filas) {
   if (cb && cb.filas && cb.filas.length) {
     const tot = cb.total || 0, pc = n => tot ? ` (${coma(100 * n / tot)}%)` : '';
     L.push('', `📊 <b>Publicaciones con la promo activa</b>${tot ? ` (de ${tot} activas)` : ''}`);
-    L.push('<i>Elegibles = con la promo + propuestas sin sumar. Entre las sin sumar están también las que las reglas dejan afuera (parte propia de más de 15% en platos de sitio e individuales, o de más de 10% en el resto).</i>');
+    L.push('<i>Elegibles = con la promo + propuestas sin sumar. Entre las sin sumar están también las que las reglas dejan afuera (parte propia de más de 15% en platos de sitio e individuales, o de más de 15% en el resto).</i>');
     for (const f of [...cb.filas].sort((a, b) => (b.activas || 0) - (a.activas || 0))) {
       if (f.error) { L.push(`• ${esc(f.nombre)}: no pude contar`); continue; }
       const eleg = (f.activas || 0) + (f.propuestas || 0);
